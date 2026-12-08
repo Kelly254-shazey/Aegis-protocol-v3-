@@ -37,15 +37,13 @@ func NewClient(endpoint string, serverName string) *Client {
 	})
 }
 
-// NewClientWithTLS allows custom TLS certificates or dev bypass.
+// NewClientWithTLS accepts a custom TLS configuration. Nil uses system trust roots.
 func NewClientWithTLS(endpoint string, tlsConfig *tls.Config) *Client {
 	ctx, cancel := context.WithCancel(context.Background())
 	if tlsConfig == nil {
-		tlsConfig = &tls.Config{
-			InsecureSkipVerify: true,
-			NextProtos:         []string{ALPN},
-		}
+		tlsConfig = &tls.Config{NextProtos: []string{ALPN}}
 	}
+	tlsConfig = tlsConfig.Clone()
 	if len(tlsConfig.NextProtos) == 0 {
 		tlsConfig.NextProtos = []string{ALPN}
 	}

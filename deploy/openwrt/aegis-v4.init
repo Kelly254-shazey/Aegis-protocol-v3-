@@ -1,0 +1,123 @@
+#!/bin/sh /etc/rc.common
+# OpenWrt procd integration for a separately installed aegis-v4 binary.
+# Disabled by default. This does not configure interfaces or firewall rules.
+START=95
+STOP=10
+USE_PROCD=1
+
+source_count=0
+deny_count=0
+
+count_source() { source_count=$((source_count + 1)); }
+count_deny() { deny_count=$((deny_count + 1)); }
+
+append_source() {
+    source_count=$((source_count + 1))
+    procd_append_param command -source "$1"
+}
+append_deny() {
+    deny_count=$((deny_count + 1))
+    procd_append_param command -deny-destination "$1"
+}
+
+require_absolute_file() {
+    name=$1
+    path=$2
+    [ -n "$path" ] || { logger -t aegis-v4 "refusing start: $name is missing"; return 1; }
+    case "$path" in /*) ;; *) logger -t aegis-v4 "refusing start: $name must be an absolute path"; return 1 ;; esac
+    [ -f "$path" ] && [ -r "$path" ] || { logger -t aegis-v4 "refusing start: $name is not a readable regular file: $path"; return 1; }
+}
+
+require_absolute_executable() {
+    name=$1
+    path=$2
+    [ -n "$path" ] || { logger -t aegis-v4 "refusing start: $name is missing"; return 1; }
+    case "$path" in /*) ;; *) logger -t aegis-v4 "refusing start: $name must be an absolute path"; return 1 ;; esac
+    [ -f "$path" ] && [ -x "$path" ] || { logger -t aegis-v4 "refusing start: $name is not an executable regular file: $path"; return 1; }
+}
+
+start_service() {
+    config_load aegis-v4
+    config_get_bool enabled home enabled 0
+    [ "$enabled" = 1 ] || return 0
+    config_get_bool acknowledged home acknowledge_incomplete 0
+    if [ "$acknowledged" != 1 ]; then
+        logger -t aegis-v4 'refusing start: incomplete system must be explicitly acknowledged'
+        return 1
+    fi
+    config_get endpoint home endpoint
+    config_get cert home certificate
+    config_get key home private_key
+    config_get ca home device_ca
+    config_get pin home client_spki_sha256
+    config_get tun home tun_name aegis4
+    config_get status_url home status_url
+    config_get status_ca home status_ca
+    config_get home_address home home_address
+    config_get home_wan home home_wan
+    config_get home_helper home home_helper ''
+    config_get ip_bin home ip_bin /sbin/ip
+    config_get_bool replace_guard home replace_guard 0
+    for val in "$endpoint" "$cert" "$key" "$ca" "$pin" "$status_url" "$status_ca"; do
+        if [ -z "$val" ]; then logger -t aegis-v4 'refusing start: missing required configuration'; return 1; fi
+    done
+    require_absolute_executable 'aegis-v4 executable' /usr/sbin/aegis-v4 || return 1
+    require_absolute_file 'home certificate' "$cert" || return 1
+    require_absolute_file 'home private key' "$key" || return 1
+    require_absolute_file 'device CA' "$ca" || return 1
+    require_absolute_file 'status CA' "$status_ca" || return 1
+    [ -n "$tun" ] && [ "${#tun}" -le 15 ] || { logger -t aegis-v4 'refusing start: invalid TUN name'; return 1; }
+    case "$tun" in
+        *[!A-Za-z0-9_.-]*) logger -t aegis-v4 'refusing start: invalid TUN name'; return 1 ;;
+    esac
+    config_get_bool via_relay home via_relay 0
+    if [ "$via_relay" = 1 ]; then
+        config_get relay_name home relay_server_name
+        config_get relay_ca home relay_ca
+        config_get relay_cert home relay_certificate
+        config_get relay_key home relay_private_key
+        config_get relay_secret home relay_secret
+        for val in "$relay_name" "$relay_ca" "$relay_cert" "$relay_key" "$relay_secret"; do
+            if [ -z "$val" ]; then logger -t aegis-v4 'refusing start: missing relay configuration'; return 1; fi
+        done
+        require_absolute_file 'relay CA' "$relay_ca" || return 1
+        require_absolute_file 'relay certificate' "$relay_cert" || return 1
+        require_absolute_file 'relay private key' "$relay_key" || return 1
+        require_absolute_file 'relay secret' "$relay_secret" || return 1
+    fi
+    [ -n "$home_address" ] && [ -z "$home_helper" ] && home_helper=/usr/sbin/aegis-v4-linux-home
+    if [ -n "$home_address$home_wan$home_helper" ]; then
+        [ -n "$home_address" ] && [ -n "$home_wan" ] && [ -n "$home_helper" ] || {
+            logger -t aegis-v4 'refusing start: home_address, home_wan and home_helper must be configured together'
+            return 1
+        }
+        require_absolute_executable 'home firewall helper' "$home_helper" || return 1
+        require_absolute_executable 'ip command' "$ip_bin" || return 1
+    fi
+    source_count=0
+    deny_count=0
+    config_list_foreach home source count_source
+    config_list_foreach home deny_destination count_deny
+    [ "$source_count" -gt 0 ] || { logger -t aegis-v4 'refusing start: at least one source prefix is required'; return 1; }
+    [ "$deny_count" -gt 0 ] || { logger -t aegis-v4 'refusing start: at least one deny destination is required'; return 1; }
+    procd_open_instance
+    procd_set_param command /usr/sbin/aegis-v4 -ack-incomplete -role home -endpoint "$endpoint" -cert "$cert" -key "$key" -ca "$ca" -client-spki-sha256 "$pin" -tun "$tun" -status-url "$status_url" -status-ca "$status_ca"
+    if [ -n "$home_address$home_wan$home_helper" ]; then
+        procd_append_param command -home-address "$home_address" -home-wan "$home_wan" -home-helper "$home_helper" -ip-bin "$ip_bin"
+        [ "$replace_guard" = 1 ] && procd_append_param command -replace-home-guard
+    fi
+    config_list_foreach home source append_source
+    config_list_foreach home deny_destination append_deny
+    if [ "$via_relay" = 1 ]; then
+        procd_append_param command -via-relay -relay-server-name "$relay_name" -relay-ca "$relay_ca" -relay-cert "$relay_cert" -relay-key "$relay_key" -relay-secret "$relay_secret"
+    fi
+    procd_set_param respawn 3600 5 0
+    procd_set_param stdout 1
+    procd_set_param stderr 1
+    procd_close_instance
+}
+
+stop_service() {
+    logger -t aegis-v4 'service stopped; leaving the independently installed home guard in place to avoid opening a leak'
+}
+service_triggers() { procd_add_reload_trigger aegis-v4; }

@@ -226,3 +226,7 @@ PHASE 4: Hotspot Bridge, Field Testing & Launch (Weeks 10–12)
   ├── Execute field tests in low-signal border zones (1-bar LTE stress tests)
   └── Production deployment and public beta release
 ```
+# Historical: Aegis v3 requirements draft
+
+This draft predates the v4 home-egress and portable-gateway scope. It contains unsupported v3 performance, transport, and deployment assumptions and is retained for migration history only. Do not use it to implement or advertise v4; see [v4 architecture](ARCHITECTURE.md), [v4 API](API_SPECIFICATION.md), and [completion plan](V4_COMPLETION_PLAN.md).
+

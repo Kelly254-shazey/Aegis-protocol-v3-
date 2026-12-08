@@ -1,0 +1,31 @@
+[Unit]
+Description=Aegis v4 experimental enrollment and device-status API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=aegis-v4
+Group=aegis-v4
+EnvironmentFile=/etc/aegis-v4/control.env
+StateDirectory=aegis-v4
+StateDirectoryMode=0700
+ExecStart=/usr/sbin/aegis-v4-control -ack-incomplete -listen ${AEGIS_CONTROL_LISTEN} -tls-cert ${AEGIS_CONTROL_TLS_CERT} -tls-key ${AEGIS_CONTROL_TLS_KEY} -device-ca ${AEGIS_DEVICE_CA} -device-ca-key ${AEGIS_DEVICE_CA_KEY} -admin-token-file ${AEGIS_ADMIN_TOKEN_FILE} -state /var/lib/aegis-v4/state.json
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ReadWritePaths=/var/lib/aegis-v4
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+LimitNOFILE=16384
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,14 @@
+#!/bin/sh
+
+[ -n "${ACTION:-}" ] || exit 0
+[ -n "${INTERFACE:-}" ] || exit 0
+
+uci -q get aegis-v4.home.enabled >/dev/null 2>&1 || exit 0
+[ "$(uci -q get aegis-v4.home.enabled)" = "1" ] || exit 0
+
+network="$(uci -q get aegis-v4.home.home_wan)"
+[ -n "$network" ] || exit 0
+[ "$INTERFACE" = "$network" ] || exit 0
+
+logger -t aegis-v4 "Network interface $INTERFACE $ACTION; restarting to reapply home routing"
+/etc/init.d/aegis-v4 reload

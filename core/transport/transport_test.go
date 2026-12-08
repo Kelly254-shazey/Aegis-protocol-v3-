@@ -11,6 +11,8 @@ import (
 	"net"
 	"testing"
 	"time"
+
+	"github.com/quic-go/quic-go"
 )
 
 func generateTestCert() (tls.Certificate, error) {
@@ -127,5 +129,22 @@ func TestQUICDatagramTransport(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatalf("Timeout waiting for client to receive routed virtual IP packet")
+	}
+}
+
+func TestNilTLSConfigUsesVerification(t *testing.T) {
+	client := NewClientWithTLS("127.0.0.1:443", nil)
+	defer client.Close()
+	if client.tlsConfig.InsecureSkipVerify {
+		t.Fatal("nil TLS config must verify certificates")
+	}
+}
+
+func TestUnknownRouteDoesNotUseOnlyClient(t *testing.T) {
+	server := NewServer("127.0.0.1:0", tls.Certificate{}, nil)
+	// Simulate a single tracked client without needing a live network connection.
+	server.clientsByAddr.Store("client", (*quic.Conn)(nil))
+	if err := server.SendToVirtualIP("10.77.77.99", []byte("secret")); err != ErrClientNotFound {
+		t.Fatalf("unknown route: got %v", err)
 	}
 }

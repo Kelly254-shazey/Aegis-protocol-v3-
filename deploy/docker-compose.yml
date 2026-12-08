@@ -1,39 +1,66 @@
 services:
-  # Cloud Edge Relay: RFC 9221 QUIC Datagrams + Reed-Solomon Parity + Linux TUN
-  aegis-relay:
+  aegis-v4-relay:
+    profiles: ["experimental"]
     build:
       context: ..
       dockerfile: deploy/Dockerfile.relay
-    container_name: aegis-relay
+    image: aegis-v4-relay:local
     restart: unless-stopped
-    network_mode: "host"
-    cap_add:
-      - NET_ADMIN
-    devices:
-      - /dev/net/tun:/dev/net/tun
+    user: "${AEGIS_UID:-65532}:${AEGIS_GID:-65532}"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${AEGIS_RELAY_PUBLISHED_PORT:-443}:8443/tcp"
     volumes:
-      - ./certs:/opt/aegis/certs:ro
-    environment:
-      - BIND_ADDR=:443
-    command: >
-      -bind :443 
-      -tun tun0 
-      -tun-ip 10.77.77.1/24 
-      -mtu 1280
+      - "${AEGIS_SECRETS_DIR:-./secrets}:/run/aegis/secrets:ro"
+    command:
+      - "-ack-incomplete"
+      - "-listen"
+      - "0.0.0.0:8443"
+      - "-cert"
+      - "/run/aegis/secrets/relay.crt"
+      - "-key"
+      - "/run/aegis/secrets/relay.key"
+      - "-client-ca"
+      - "/run/aegis/secrets/client-ca.crt"
+      - "-pair-secret"
+      - "/run/aegis/secrets/pair.secret"
 
-  # Control Plane & Customer Activation Portal
-  aegis-control:
+  aegis-v4-control:
+    profiles: ["experimental"]
     build:
       context: ..
       dockerfile: deploy/Dockerfile.control
-    container_name: aegis-control
+    image: aegis-v4-control:local
     restart: unless-stopped
+    user: "${AEGIS_UID:-65532}:${AEGIS_GID:-65532}"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt:
+      - no-new-privileges:true
     ports:
-      - "8080:8080"
+      - "${AEGIS_CONTROL_PUBLISHED_PORT:-8444}:8443/tcp"
     volumes:
-      - ../portal:/opt/aegis/portal:ro
-    environment:
-      - PORT=:8080
-    command: >
-      -port :8080 
-      -portal-dir /opt/aegis/portal
+      - "${AEGIS_SECRETS_DIR:-./secrets}:/run/aegis/secrets:ro"
+      - aegis-v4-control-state:/var/lib/aegis-v4
+    command:
+      - "-ack-incomplete"
+      - "-listen"
+      - "0.0.0.0:8443"
+      - "-tls-cert"
+      - "/run/aegis/secrets/control.crt"
+      - "-tls-key"
+      - "/run/aegis/secrets/control.key"
+      - "-device-ca"
+      - "/run/aegis/secrets/device-ca.crt"
+      - "-device-ca-key"
+      - "/run/aegis/secrets/device-ca.key"
+      - "-admin-token-file"
+      - "/run/aegis/secrets/admin.token"
+      - "-state"
+      - "/var/lib/aegis-v4/state.json"
+
+volumes:
+  aegis-v4-control-state:

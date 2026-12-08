@@ -1,145 +1,48 @@
-# Aegis Protocol v3 — Production Deployment Guide
+# Aegis v4 experimental deployment guidance
 
-This guide details the step-by-step instructions for provisioning and operating an enterprise Aegis Protocol v3 Cloud Edge Relay and Control Plane on cloud infrastructure (Hetzner, DigitalOcean, Azure, AWS).
+## Safety status
 
----
+This is not a production deployment guide. No router model or full egress path has passed end-to-end acceptance. Do not deploy the current control service, relay, firewall helpers, or mobile clients on a production network.
 
-## 1. Prerequisites & Server Sizing
+The v3 cloud relay and control-plane deployment path has been removed. The v4 relay is an encrypted rendezvous byte forwarder only; it must not be configured with a TUN, NAT, or final internet egress.
 
-| Workload Tier | CPU | RAM | Network Port | Recommended Cloud Providers |
-| :--- | :--- | :--- | :--- | :--- |
-| **Small Edge (Up to 250 Devices)** | 2 vCPU | 2 GB | 1 Gbps | Hetzner Cloud (CPX11), DigitalOcean Droplet |
-| **Mid Edge (Up to 2,000 Devices)** | 4 vCPU | 8 GB | 2.5 Gbps | Hetzner Cloud (CPX31), Azure D4s_v5 |
-| **Enterprise Core (10,000+ Devices)**| 16 vCPU | 32 GB | 10 Gbps | Bare Metal / AWS c6in.4xlarge |
+## OpenWrt package scaffolding
 
-- **OS**: Ubuntu 22.04 LTS or Ubuntu 24.04 LTS.
-- **Firewall Ports**:
-  - `443/UDP`: QUIC Datagram Overlay Relay.
-  - `8080/TCP`: Control Plane & Activation Portal (or proxy via port 443 with Nginx/Caddy).
-  - `80/TCP`: Let's Encrypt ACME HTTP validation.
+`deploy/openwrt/` contains a disabled-by-default procd/UCI template and package staging script. It does not produce a signed OpenWrt package or firmware image and does not discover/verify router models. The build script requires:
 
----
+- a matching OpenWrt SDK for the exact target/release;
+- operator-verified device architecture and package ABI;
+- a separately supplied package signing/release process;
+- backup and recovery access to the router.
 
-## 2. Automated Single-Script Provisioning
+The package requires an operator-supplied binary and explicit incomplete-system acknowledgement. The UCI service checks required paths and lists, but it does not validate the router's complete network topology. Never flash an image or enable the service on an unsupported router.
 
-1. SSH into the clean Ubuntu server as `root`:
-   ```bash
-   ssh root@<SERVER_IP>
-   ```
+## Experimental encrypted relay
 
-2. Download and run the automated provisioning script:
-   ```bash
-   curl -fsSL https://raw.githubusercontent.com/Kelly254-shazey/Aegis-protocol-v3-/main/deploy/setup-edge-relay.sh -o setup.sh
-   chmod +x setup.sh
-   ./setup.sh
-   ```
+The relay command is `core/cmd/aegis-v4-relay`. It requires:
 
-What the script provisions:
-- Enables `net.ipv4.ip_forward = 1` and `net.ipv6.conf.all.forwarding = 1`.
-- Configures Google BBRv3 congestion control with `net.core.default_qdisc = fq`.
-- Sets 64 MB kernel socket buffer ceilings for 100+ Mbps throughput over 200ms links.
-- Configures persistent `iptables` NAT Masquerade on the default WAN interface for virtual subnet `10.77.77.0/24`.
-- Installs `aegis-relay.service` and `aegis-control.service` systemd units.
+- a TLS server certificate and private key;
+- a client CA for the mutually authenticated outer relay connections;
+- an exactly 32-byte pairing secret;
+- inbound TCP reachability to the configured listener.
 
----
+It accepts a bounded number of connections and pairs one home and one client role. The inner endpoint TLS session carries packet frames; the relay does not forward packets to the public internet.
 
-## 3. Compiling & Deploying Binaries
+Docker and systemd templates are opt-in examples. Credentials must be provisioned outside the repository and readable only by the service identity. Do not assume the templates provide production secrets management, scaling, abuse prevention, health checks, observability or high availability.
 
-### Option A: Direct Native Systemd Binaries
+The Docker Compose files use UID/GID 65532 by default. If overriding those values, the mounted private key, CA key, pairing secret and admin token files must be owned by that UID/GID and have restrictive permissions; the control executable rejects secret files not owned by its effective user. The systemd units expect the `aegis-v4` account and protected environment files to be created by an operator. Neither setup is automated.
 
-1. On your build workstation (or on the server if Go is installed), compile Linux amd64 binaries:
-   ```bash
-   # Build Relay
-   cd relay
-   GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-w -s" -o aegis-relay .
+## Experimental identity service
 
-   # Build Control Plane
-   cd ../control
-   GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-w -s" -o aegis-control .
-   ```
+`core/cmd/aegis-v4-control` provides local enrollment and signed device status. Its current single-operator state file, online CA key and administrator token are not production IAM. Missing rate limiting, multi-tenant isolation, key rotation, HA, abuse controls and a complete recovery path prohibit public production use.
 
-2. Transfer the binaries and portal assets to the server:
-   ```bash
-   scp relay/aegis-relay root@<SERVER_IP>:/opt/aegis/aegis-relay
-   scp control/aegis-control root@<SERVER_IP>:/opt/aegis/aegis-control
-   scp -r portal root@<SERVER_IP>:/opt/aegis/portal
-   ```
+## Required validation before any real installation
 
-3. Configure Let's Encrypt TLS Certificate for your domain:
-   ```bash
-   apt-get install -y certbot
-   certbot certonly --standalone -d relay.yourdomain.com
-   cp /etc/letsencrypt/live/relay.yourdomain.com/fullchain.pem /opt/aegis/cert.pem
-   cp /etc/letsencrypt/live/relay.yourdomain.com/privkey.pem /opt/aegis/key.pem
-   ```
+1. Use an isolated OpenWrt VM to test exact SDK package installation and rollback.
+2. Validate TUN, firewall4, nftables, netifd and interface lifecycle for the target release.
+3. Test reboot, WAN change, firewall reload, process crash, relay loss, revocation and session reconnect.
+4. Verify IPv4, IPv6, DNS, source isolation, leak behavior and public home-ISP egress.
+5. Test direct and relay paths behind real CGNAT and independently review packet captures.
+6. Only after virtual tests pass, validate one exact router model/revision/firmware with console recovery.
 
-4. Enable and start the systemd services:
-   ```bash
-   chmod +x /opt/aegis/aegis-relay /opt/aegis/aegis-control
-   systemctl enable --now aegis-relay
-   systemctl enable --now aegis-control
-   ```
-
-5. Check live status:
-   ```bash
-   systemctl status aegis-relay
-   systemctl status aegis-control
-   journalctl -u aegis-relay -f
-   ```
-
----
-
-### Option B: Docker Compose Deployment
-
-If deploying with Docker Compose:
-
-1. Clone repository on the server:
-   ```bash
-   git clone https://github.com/Kelly254-shazey/Aegis-protocol-v3-.git /opt/aegis-repo
-   cd /opt/aegis-repo/deploy
-   ```
-
-2. Start the multi-container stack:
-   ```bash
-   docker compose up -d --build
-   ```
-
-3. Monitor logs:
-   ```bash
-   docker compose logs -f
-   ```
-
----
-
-## 4. Verification & Health Checklist
-
-### Check UDP Port 443 Listening
-```bash
-ss -ulnp | grep 443
-```
-Output must show `aegis-relay` listening on `*:443`.
-
-### Verify TUN Network Device
-```bash
-ip addr show tun0
-```
-Output must show `tun0` with `inet 10.77.77.1/24 scope global tun0`.
-
-### Verify Google BBR
-```bash
-sysctl net.ipv4.tcp_congestion_control
-```
-Output: `net.ipv4.tcp_congestion_control = bbr`.
-
-### Test Control Plane API
-```bash
-curl -s http://127.0.0.1:8080/api/v3/status | jq .
-```
-Expected output:
-```json
-{
-  "status": "healthy",
-  "version": "3.0.0",
-  "timestamp": 1793132800
-}
-```
+Never run the removed v3 upgrade script or use v3 cloud-WAN NAT instructions for v4.

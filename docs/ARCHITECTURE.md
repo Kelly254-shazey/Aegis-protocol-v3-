@@ -1,129 +1,68 @@
-# The Aegis Protocol v3 — System Architecture & Specification
+# Aegis v4 architecture and implementation boundary
 
-## 1. Executive Architecture Summary
+## Product intent
 
-The Aegis Protocol v3 is a software-defined Layer 3/4 overlay network accelerator engineered for extreme-loss, variable-latency mobile and direct-to-satellite wireless environments. 
+Aegis v4 upgrades the v3 repository toward two capabilities:
 
-Traditional VPNs (e.g. OpenVPN over TCP, standard WireGuard over raw UDP) suffer catastrophic throughput collapse when cellular or satellite links experience burst packet drops ($>5\%$) or carrier middlebox bufferbloat. Aegis Protocol v3 resolves this by pairing **RFC 9221 QUIC Unreliable Datagrams** with **Galois Field $\text{GF}(2^8)$ Reed-Solomon Forward Error Correction (FEC)** and **Google BBRv3 Congestion Control**.
+1. An owner device remotely accesses the owner's home network, with the home router/WAN remaining the final internet egress.
+2. A supported travelling owner device shares that home connection with ordinary downstream devices as a portable gateway.
 
-```mermaid
-flowchart TD
-    subgraph ClientNodes["Client Edge Devices"]
-        Phone["Android Smartphone (AegisVpnService)\n10.77.77.2"]
-        Laptop["Laptop / Workstation (Aegis Desktop SOCKS5)\n10.77.77.3"]
-        Hotspot["Wi-Fi Hotspot Bridge\n0.0.0.0:8080 (WPAD)"]
-    end
+The two capabilities are distinct routing functions. A device's underlay socket establishes connectivity to home; a packet interface carries selected IP traffic; a separate downstream interface accepts hotspot or tethered clients. Underlay routing must not recurse through the tunnel it is creating.
 
-    subgraph TransportLayer["Accelerated Transport (Port 443 UDP)"]
-        QUIC["RFC 9221 QUIC Datagrams + TLS 1.3"]
-        FEC["Adaptive Galois Field GF(2^8) Reed-Solomon\n(10:1 -> 8:2 -> 6:4)"]
-    end
+## Implemented v4 path today
 
-    subgraph CloudEdge["Cloud Edge Relay Daemon"]
-        Relay["aegis-relay Daemon\n(Nairobi / Frankfurt / Singapore)"]
-        TUN["Virtual tun0 Interface\n10.77.77.1/24"]
-        BBR["Google BBRv3 + Linux fq qdisc"]
-        NAT["iptables MASQUERADE NAT Engine"]
-    end
-
-    subgraph InternetBreakout["Global Internet Breakout"]
-        Web["High-Speed Undersea Fiber WAN"]
-    end
-
-    Phone -->|"IP Packets (tun0)"| FEC
-    Hotspot --> Phone
-    Laptop -->|"SOCKS5 / QUIC"| FEC
-    FEC --> QUIC
-    QUIC -->|"Cellular 4G/5G / Satellite"| Relay
-    Relay --> TUN
-    TUN --> BBR
-    BBR --> NAT
-    NAT --> Web
+```text
+Owner packet interface
+      │ framed IPv4/IPv6 packets over TLS 1.3 TCP
+      ├── direct ───────────────────────────┐
+      └── optional outer mTLS rendezvous ───┤
+                                            ▼
+                              Home-router v4 agent
+                                            │ configured Linux TUN
+                                            ▼
+                                    Home WAN / ISP
 ```
 
----
+The current relay joins one outbound home connection and one outbound client connection, then forwards bytes. The authenticated inner TLS session remains between the endpoints. The relay has no TUN, NAT, or internet breakout. The home-side helper is expected to enforce source/destination and WAN policy, but its compatibility with a real OpenWrt firewall lifecycle has not been demonstrated.
 
-## 2. Core Protocol Stack & Wire Format
+The bridge uses framed TCP over TLS. It therefore has TCP head-of-line blocking, no QUIC migration, no MASQUE CONNECT-IP interoperability, and no final protocol decision. Do not describe it as RFC 9221, HTTP/3, a universal VPN replacement, or a production tunnel.
 
-Aegis encapsulates raw Layer 3 IPv4/IPv6 packets into forward-error-corrected shards wrapped inside QUIC Unreliable Datagram frames (RFC 9221) transmitted over UDP Port 443.
+## Portable gateway packet path
 
-### 2.1 Shard Wire Header Format
-
-Every datagram carrying an Aegis shard begins with an 11-byte wire header followed by the shard payload:
-
-```
- 0                   1                   2                   3
- 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|       Magic (0xAE61)          |            Block ID           |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|    Block ID (cont.)           |  Shard Index  |  Total Shards |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|  Data Shards  |          Payload Length       |    Payload... |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+```text
+Downstream device
+  → host OS hotspot/tether interface
+  → DHCP/DNS and forwarding policy
+  → owner device's home packet interface
+  → authenticated home session
+  → home router policy/NAT
+  → home ISP
 ```
 
-- **Magic (2 Bytes, `0xAE61`)**: Distinguishes valid Aegis shards from arbitrary UDP noise or probing scans.
-- **Block ID (4 Bytes, Big-Endian `uint32`)**: Monotonically incrementing block identifier grouping data and parity shards.
-- **Shard Index (1 Byte, `uint8`)**: Index of the shard within the current block ($0 \le i < \text{TotalShards}$). Data shards occupy $0 \le i < \text{DataShards}$; parity shards occupy $\text{DataShards} \le i < \text{TotalShards}$.
-- **Total Shards (1 Byte, `uint8`)**: $N = K + M$.
-- **Data Shards (1 Byte, `uint8`)**: $K$ (e.g. 10, 8, 6).
-- **Payload Length (2 Bytes, Big-Endian `uint16`)**: Byte length of the padded payload slice.
+For IPv4, a downstream gateway may either NAT into the home session or route a downstream prefix with a return route. NAT is operationally simpler and loses downstream source identity at home; routed prefixes preserve source identity but require address allocation, return routing, and stronger client policy. IPv6 requires a real delegated/routed prefix or a separately specified translation design. The existing Linux utilities are not yet a complete end-to-end portable gateway.
 
----
+Operating-system APIs are part of the capability boundary. Android and iOS packet interfaces do not automatically grant control over ordinary hotspot tethering. Windows hotspot creation does not prove that the intended home session is selected as upstream. Support must be verified per OS release, device, and vendor configuration.
 
-## 3. Mathematical Foundations: Reed-Solomon Erasure Coding
+## Components
 
-Standard TCP treats dropped packets as congestion signals, triggering exponential backoff and window halving. On high-loss radio links (e.g., Safaricom LTE in Kenya during peak hours or satellite beam handover), drops are physical, not structural.
+- `core/v4/bridge` and `core/v4/packetstream`: packet policy and framing.
+- `core/v4/rendezvous` and `core/cmd/aegis-v4-relay`: bounded, mutual-TLS pairing and opaque byte forwarding.
+- `core/v4/identity` and `core/cmd/aegis-v4-control`: experimental single-operator enrollment and signed device status.
+- `core/v4/linuxhome`, `linuxgateway`, and `linuxhotspot`: Linux rule planning/runtime helpers with incomplete lifecycle integration.
+- `core/tun`: platform packet-device abstraction; Windows requires an operator-provided Wintun installation.
+- `mobile/android-v4`, `mobile/ios-v4`, `windows/Aegis.Gateway`: platform source prototypes, not certified clients.
+- `deploy/openwrt`: disabled-by-default service and package scaffolding; no signed firmware or model-specific installer.
 
-Aegis reconstructs lost packets in memory using Galois Field arithmetic over $\text{GF}(2^8)$ via Klauspost's AVX2/NEON-accelerated Reed-Solomon matrix solver:
+Earlier v3 FEC, crypto, transport, telemetry, and JNI packages remain in the repository as migration inputs. Their existence does not imply they are used by the current v4 packet path.
 
-$$\mathbf{C} = \mathbf{G} \cdot \mathbf{D}$$
+## Security boundaries
 
-Where:
-- $\mathbf{D}$ is the $K \times L$ matrix of original data packets.
-- $\mathbf{G}$ is an $N \times K$ Vandermonde distribution matrix.
-- $\mathbf{C}$ is the resulting $N \times L$ matrix of encoded shards.
+- Home and client certificates are verified by the inner TLS session; home authorization also pins the configured client SPKI.
+- The relay requires a separate outer mutual-TLS connection and shared pairing secret. It still sees connection metadata and is not an identity authority.
+- Device status is signed and short-lived. The data path fails closed when its status check fails, but revocation latency, outage recovery, clock skew and process races require acceptance testing.
+- Home firewall helpers are independent of OpenWrt fw4 zones, offload, WAN changes and other hooks. Generated rules are not proof of fail-closed behavior.
+- The v4 control service and update-signing/verification commands are primitives, not complete production identity or update lifecycles.
 
-If any $K$ out of $N$ shards are successfully received by the receiver, the original packets are recovered by inverting the submatrix of received rows:
+## Explicitly unproven
 
-$$\mathbf{D} = \mathbf{G}_{\text{received}}^{-1} \cdot \mathbf{C}_{\text{received}}$$
-
-Reconstruction time in Aegis benchmark: **$3.74\ \mu\text{s}$ per packet** ($100\%$ recovery of 300 packets across 50 blocks under $20\%$ burst drop).
-
-### Adaptive Parity Strategy
-
-The client continuously samples Radio Signal Received Power (RSRP), Signal-to-Noise Ratio (RSSNR), and observed packet drop to adjust FEC ratios in real-time:
-
-| Observed Loss Rate | RSRP Range | Parity Ratio ($K:M$) | Overhead | Recovery Capability |
-| :--- | :--- | :--- | :--- | :--- |
-| $< 2\%$ | $> -90\ \text{dBm}$ | **10:1** | $10\%$ | Recovers 1 dropped packet per block |
-| $2\% - 10\%$ | $-90$ to $-110\ \text{dBm}$ | **8:2** | $25\%$ | Recovers 2 dropped packets per block |
-| $> 10\%$ | $< -110\ \text{dBm}$ | **6:4** | $66\%$ | Recovers 4 dropped packets per block (Extreme Border/Storm) |
-
----
-
-## 4. Zero-Drop Session Migration (RFC 9000 QUIC)
-
-Traditional VPN connections (e.g., WireGuard, IPsec) bind transport state to the client's 4-tuple:
-
-$$(\text{IP}_{\text{src}}, \text{Port}_{\text{src}}, \text{IP}_{\text{dst}}, \text{Port}_{\text{dst}})$$
-
-When a user switches from Safaricom LTE to Airtel or Wi-Fi, or when a satellite dish changes beams:
-- The source IP changes.
-- Traditional tunnels reset TCP state, severing open SSH, HTTPS, and streaming sockets.
-
-Aegis solves this natively through QUIC 64-bit Connection IDs:
-- The session state lives at the QUIC cryptographic layer, completely decoupled from physical IP addresses.
-- Handover between cell towers or satellite transponders completes in **$0\ \text{ms}$** without dropping Layer 3 IP connections.
-
----
-
-## 5. Security & Cryptographic Threat Model
-
-| Threat | Mitigation Mechanism |
-| :--- | :--- |
-| **ISP Deep Packet Inspection (DPI) & Throttling** | All traffic appears as standard TLS 1.3 / HTTP/3 traffic on UDP Port 443 with randomized payload padding. No recognizable WireGuard or OpenVPN wire patterns. |
-| **Man-in-the-Middle (MitM) Eavesdropping** | End-to-end ChaCha20-Poly1305 / AES-256-GCM authenticated encryption enforced by TLS 1.3 handshakes. |
-| **Replay & Injection Attacks** | QUIC anti-replay cryptographic keys, monotonically incrementing block IDs, and AEAD authentication tags. |
-| **Unauthorized Tunnel Abuse** | Asymmetric Ed25519 Session Tickets issued by the Control Plane portal (`<1\ \mu\text{s}` signature verification in memory without database latency). |
+No exact router is supported end-to-end. No public IPv4/IPv6, CGNAT, real relay, home-WAN egress, DNS-leak, multi-device hotspot, roaming, recovery, load, or independent security acceptance has passed. See [implementation status](V4_IMPLEMENTATION_STATUS.md) and [completion plan](V4_COMPLETION_PLAN.md).

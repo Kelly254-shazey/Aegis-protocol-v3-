@@ -1,9 +1,6 @@
 go 1.26.0
 
 use (
-	./control
 	./core
-	./relay
-	./tools/desktop_client
 	./tools/e2e_benchmark
 )

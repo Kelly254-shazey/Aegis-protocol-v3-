@@ -19,14 +19,14 @@ var (
 
 // Server handles incoming QUIC connections from mobile devices and laptops at the Cloud Edge.
 type Server struct {
-	mu           sync.RWMutex
-	bindAddr     string
-	tlsConfig    *tls.Config
-	quicConfig   *quic.Config
-	listener     *quic.Listener
-	onDatagram   func(clientAddr net.Addr, payload []byte)
-	ctx          context.Context
-	cancel       context.CancelFunc
+	mu         sync.RWMutex
+	bindAddr   string
+	tlsConfig  *tls.Config
+	quicConfig *quic.Config
+	listener   *quic.Listener
+	onDatagram func(clientAddr net.Addr, payload []byte)
+	ctx        context.Context
+	cancel     context.CancelFunc
 
 	// Active client connections indexed by clientAddr string
 	clientsByAddr sync.Map // string -> *quic.Conn
@@ -140,17 +140,7 @@ func (s *Server) SendDatagram(clientAddr net.Addr, payload []byte) error {
 func (s *Server) SendToVirtualIP(virtualIP string, payload []byte) error {
 	val, ok := s.routeTable.Load(virtualIP)
 	if !ok {
-		// Fallback: If only 1 client is connected, route to it
-		var fallbackConn *quic.Conn
-		count := 0
-		s.clientsByAddr.Range(func(k, v any) bool {
-			fallbackConn = v.(*quic.Conn)
-			count++
-			return count <= 1
-		})
-		if count == 1 && fallbackConn != nil {
-			return fallbackConn.SendDatagram(payload)
-		}
+
 		return ErrClientNotFound
 	}
 	addrKey := val.(string)

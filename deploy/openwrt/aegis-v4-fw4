@@ -1,0 +1,63 @@
+#!/bin/sh
+# Explicitly managed fw4 include. Experimental; do not use on production routers.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+DIR=/usr/share/nftables.d/chain-pre/forward
+DEST=$DIR/90-aegis-v4.nft
+MARK='# Managed by aegis-v4-fw4; experimental and not a security guarantee.'
+usage() { echo 'usage: aegis-v4-fw4 install --ack-incomplete TUN WAN IPV4_PREFIX [IPV6_PREFIX] | remove --ack-incomplete' >&2; exit 2; }
+[ "$(id -u)" = 0 ] || { echo 'root required' >&2; exit 1; }
+[ "$#" -ge 2 ] || usage
+operation=$1; shift
+[ "$1" = --ack-incomplete ] || usage
+shift
+case "$operation" in install) [ "$#" -eq 3 ] || [ "$#" -eq 4 ] || usage ;; remove) [ "$#" -eq 0 ] || usage ;; *) usage ;; esac
+for cmd in fw4 nft flock mktemp; do command -v "$cmd" >/dev/null || { echo "missing required command: $cmd" >&2; exit 1; }; done
+# Serialize changes by this tool. Other administrators and fw4 reloads do not share this lock.
+mkdir -p /var/lock "$DIR"
+exec 9>/var/lock/aegis-v4-fw4.lock
+flock -n 9 || { echo 'another Aegis fw4 operation is in progress' >&2; exit 1; }
+if [ -e "$DEST" ] || [ -L "$DEST" ]; then
+    [ -f "$DEST" ] && [ ! -L "$DEST" ] && [ "$(head -n 1 "$DEST")" = "$MARK" ] || { echo 'refusing to replace an unmanaged include' >&2; exit 1; }
+fi
+backup=$(mktemp "$DIR/.aegis-backup.XXXXXX")
+tmp=$(mktemp "$DIR/.aegis-new.XXXXXX")
+had_old=0
+if [ -f "$DEST" ]; then cp -p "$DEST" "$backup"; had_old=1; fi
+changed=0
+rollback() {
+    if [ "$changed" = 1 ]; then
+        if [ "$had_old" = 1 ]; then cp -p "$backup" "$DEST"; else rm -f "$DEST"; fi
+        if ! fw4 reload >&2; then echo 'WARNING: rollback reload failed; inspect firewall immediately' >&2; fi
+    fi
+    rm -f "$tmp" "$backup"
+}
+trap rollback EXIT
+trap 'exit 1' HUP INT TERM
+if [ "$operation" = install ]; then
+    [ -x /usr/sbin/aegis-v4-linux-home ] || { echo 'install the matching home helper first' >&2; exit 1; }
+    # Only enable forwarding after the independently applied guard exists.
+    nft list table inet aegis_v4_home >/dev/null || { echo 'home guard is absent; refusing include installation' >&2; exit 1; }
+    ruleset=$(nft list ruleset) || { echo 'cannot inspect nft ruleset' >&2; exit 1; }
+    case "$ruleset" in *flowtable*|*'flow add'*) echo 'flow offload detected; refusing installation' >&2; exit 1 ;; esac
+    tun=$1; wan=$2; source=$3; source6=${4-}
+    printf '%s\n' "$MARK" > "$tmp"
+    if [ -n "$source6" ]; then
+        /usr/sbin/aegis-v4-linux-home -fw4-rules -tunnel "$tun" -wan "$wan" -source "$source" -source6 "$source6" >> "$tmp"
+    else
+        /usr/sbin/aegis-v4-linux-home -fw4-rules -tunnel "$tun" -wan "$wan" -source "$source" >> "$tmp"
+    fi
+    chmod 644 "$tmp"
+    mv -f "$tmp" "$DEST"
+else
+    rm -f "$DEST"
+fi
+changed=1
+if ! fw4 check; then echo 'fw4 check failed; rolling back' >&2; exit 1; fi
+if ! fw4 reload; then echo 'fw4 reload failed; rolling back' >&2; exit 1; fi
+if [ "$operation" = install ] && ! nft list table inet aegis_v4_home >/dev/null; then
+    echo 'home guard missing after firewall reload; rolling back include' >&2; exit 1
+fi
+changed=0
+printf '%s\n' 'fw4 include updated. Routing, offload, reload behavior and fail-closed operation remain unverified.'

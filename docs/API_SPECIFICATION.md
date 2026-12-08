@@ -1,107 +1,86 @@
-# Aegis Protocol v3 — Control Plane API Specification
+# Aegis v4 identity and status API
 
-The Aegis Control Plane provides high-speed, database-free REST endpoints for client activation, Safaricom M-Pesa STK push billing, laptop QR pairing challenges, and real-time health telemetry.
+This document describes the experimental API implemented by `core/v4/identity`. It is not a production IAM, billing, payment, or account API. The old `/api/v3` billing and QR-pairing endpoints have been removed.
 
-- **Base URL**: `http://<CONTROL_IP>:8080` (or `https://portal.aegisprotocol.internal`)
-- **Transport**: JSON over HTTP/1.1 or HTTP/2
-- **Authentication**: Ed25519 Cryptographic Signatures
+## Transport and authorization
 
----
+- Serve only over HTTPS with TLS 1.3 or later. The v4 control executable requires explicit TLS certificate and key paths.
+- Administrative routes require `Authorization: Bearer <admin-token>`. The configured token is base64url-encoded 32-byte random data stored in a private file.
+- Device enrollment is authorized by a one-time token and Ed25519 proof of possession.
+- Device status responses are CA-signed, short-lived assertions. V4 endpoints must verify the signature, device role, certificate hash, expiry and revocation status.
+- Current implementation has no production rate limiting, multi-tenant identity, HA state, key rotation workflow, or comprehensive abuse controls. Do not expose it as a production service.
 
-## 1. Endpoints
+## Endpoints
 
-### 1.1 Initiate M-Pesa STK Push / Issue Activation Pass
-Initiates mobile money billing via Safaricom Daraja API and issues a 30-day signed Ed25519 Session Ticket.
+### `POST /v4/enrollment` — administrator
 
-- **Path**: `POST /api/v3/pay/mpesa`
-- **Headers**: `Content-Type: application/json`
+Request:
 
-#### Request Body
 ```json
-{
-  "phone": "254712345678",
-  "plan": "duo",
-  "amount": 2500
-}
+{"role":"router"}
 ```
 
-| Field | Type | Required | Description |
-| :--- | :--- | :--- | :--- |
-| `phone` | `string` | Yes | Safaricom phone number in `2547...` or `07...` format. |
-| `plan` | `string` | Yes | Subscription tier: `"solo"` (1 dev), `"duo"` (2 devs), or `"home"` (5 devs). |
-| `amount` | `integer`| Optional | Billed amount in Kenya Shillings (KES). |
+`role` is `router` or `client`.
 
-#### Response (200 OK)
-```json
-{
-  "status": "activated",
-  "message": "Shield pass issued. Ready to connect.",
-  "pass": {
-    "t": {
-      "uid": "user_254712345678",
-      "did": "dev_primary",
-      "tier": "duo",
-      "max_dev": 2,
-      "iat": 1793132800,
-      "exp": 1795724800
-    },
-    "sig": "MEQCID7xY2UsS4Z...base64_ed25519_signature...=="
-  },
-  "pubKey": "base64_portal_public_key=="
-}
-```
-
----
-
-### 1.2 Generate Laptop Pairing QR Challenge
-Generates a time-limited (120-second) cryptographic pairing challenge for linking secondary devices (e.g. laptops) under Duo Pass or Home Mesh plans.
-
-- **Path**: `POST /api/v3/device/pair-qr`
-- **Headers**: `Content-Type: application/json`
-
-#### Response (200 OK)
-```json
-{
-  "challenge": "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=",
-  "expiresIn": "120s",
-  "qrPayload": "aegis://pair?c=47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=&ts=1793132800"
-}
-```
-
----
-
-### 1.3 Service Health Telemetry
-Returns operational health, software version, and UNIX timestamp.
-
-- **Path**: `GET /api/v3/status`
-
-#### Response (200 OK)
-```json
-{
-  "status": "healthy",
-  "version": "3.0.0",
-  "timestamp": 1793132800
-}
-```
-
----
-
-## 2. Ed25519 Session Ticket Canonical Format
-
-The session ticket is verified by the Cloud Edge Relay in memory (`< 1 µs` per handshake) without needing database access.
-
-### Signed Ticket Schema (`SignedTicket`)
+Response `201`:
 
 ```json
 {
-  "t": {
-    "uid": "string",
-    "did": "string",
-    "tier": "solo | duo | home",
-    "max_dev": 1,
-    "iat": 1793132800,
-    "exp": 1795724800
-  },
-  "sig": "string (Base64 Ed25519 signature of canonical JSON of 't')"
+  "token": "<one-time base64url token>",
+  "expires_in": "10m",
+  "signature_input": "aegis-v4-enrollment-v1\\u0000 followed by the UTF-8 token"
 }
 ```
+
+The API stores only a hash of the token. The device signs the domain separator `aegis-v4-enrollment-v1`, a zero byte, and the UTF-8 token.
+
+### `POST /v4/enroll` — device
+
+Request:
+
+```json
+{
+  "token": "<one-time token>",
+  "public_key": "<base64 raw Ed25519 public key>",
+  "signature": "<base64 raw Ed25519 signature>"
+}
+```
+
+Response `201` is a device record containing an ID, role, public key, issued certificate PEM, creation time, and revocation flag. The device generates and retains its private key; it is not sent to the server.
+
+### `GET /v4/devices` — administrator
+
+Returns the registered device records.
+
+### `POST /v4/devices/{id}/revoke` — administrator
+
+Marks a device revoked in the identity state. Response `200` means the registry was updated. It does not imply immediate termination of every session; status-enabled endpoints poll periodically.
+
+### `GET /v4/device-status/{id}` — v4 peer
+
+Returns a CA-signed status envelope:
+
+```json
+{
+  "payload": "<base64url signed status payload>",
+  "signature": "<base64url Ed25519 signature>"
+}
+```
+
+The signed status payload identifies the device, role, certificate SHA-256, revocation state, and issue/expiry times. The current assertion lifetime is 45 seconds. The API intentionally does not authenticate this lookup; the client must verify the signed assertion before relying on it.
+
+### `GET /v4/egress`
+
+Returns the HTTP peer address observed by the server:
+
+```json
+{"observed_ip":"203.0.113.10"}
+```
+
+This is one-request address observation, not proof of tunnel routing, leak protection, DNS behavior, or general home egress. The server does not trust forwarded-address headers.
+
+## Errors and limits
+
+Malformed JSON is rejected; unknown fields and trailing JSON are rejected. Request bodies are capped at 4 KiB. Administrative requests without a valid bearer token receive `401`. Invalid/expired enrollment attempts are rejected. Detailed status behavior is defined in `core/v4/identity/http.go` and `core/v4/identity/status.go`.
+
+No backwards-compatible `/api/v3` endpoints are provided.

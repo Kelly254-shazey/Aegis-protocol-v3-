@@ -1,0 +1,7 @@
+# Windows tethering adapter — source only
+
+`WindowsHotspotController.cs` is source for a Windows Runtime-capable packaged application with the `wiFiControl` device capability. It selects an exact connection profile by network-adapter GUID and fails if it cannot identify exactly one; it does not fall back to the current hotel/mobile connection. It invokes Microsoft's tethering API, sets the SSID/passphrase, starts/stops the hotspot, and lists tethering client MAC addresses.
+
+A UWP project, basic UI and manifest are provided, but have not been compiled, packaged or tested. The manifest publisher is a development placeholder and package signing is disabled; a real publisher certificate and Windows build environment are required. A Wintun adapter may not expose a selectable Windows connection profile; this must be determined on actual Windows/driver versions. A successful `StartTetheringAsync` does not prove that downstream traffic uses the tunnel or the home ISP. This code has **no fail-closed firewall**, per-device bandwidth/blocking, network transition handling, client/OS egress verification, adapter provisioning, entitlement packaging or automatic reconnection. It refuses to start without an explicit acknowledgement of unverified routing and must not be used in production.
+
+Microsoft API: https://learn.microsoft.com/en-us/uwp/api/windows.networking.networkoperators.networkoperatortetheringmanager.createfromconnectionprofile

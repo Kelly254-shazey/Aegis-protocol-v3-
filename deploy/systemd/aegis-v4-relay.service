@@ -1,0 +1,28 @@
+[Unit]
+Description=Aegis v4 encrypted rendezvous relay (not an internet gateway)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=aegis-v4
+Group=aegis-v4
+EnvironmentFile=/etc/aegis-v4/relay.env
+ExecStart=/usr/sbin/aegis-v4-relay -ack-incomplete -listen ${AEGIS_RELAY_LISTEN} -cert ${AEGIS_RELAY_CERT} -key ${AEGIS_RELAY_KEY} -client-ca ${AEGIS_RELAY_CLIENT_CA} -pair-secret ${AEGIS_RELAY_PAIR_SECRET}
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+LimitNOFILE=16384
+
+[Install]
+WantedBy=multi-user.target

@@ -1,4 +1,6 @@
-# Aegis v3 – Phase 0: Review, Corrections & Language Decision
+# Historical: Aegis v3 – Phase 0 Review and Language Decision
+
+This is a historical v3 planning document, not the current v4 architecture or implementation authority. For current behavior and limitations, see [Aegis v4 architecture](ARCHITECTURE.md), [implementation status](V4_IMPLEMENTATION_STATUS.md), and [completion plan](V4_COMPLETION_PLAN.md). v3 technology selections and product claims below must not be treated as approved v4 decisions.
 
 Date: 2026-10-28
 Status: For review, before any setup or code

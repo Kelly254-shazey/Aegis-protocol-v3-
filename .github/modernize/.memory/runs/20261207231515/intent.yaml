@@ -1,0 +1,8 @@
+version: 1
+captured_at: "2026-12-07T20:15:15.473Z"
+language: "java"
+selected_groups:
+  - "java-upgrade"
+  - "cloud-readiness"
+analysis_coverage: "issue-only"
+coverage_source: "default"

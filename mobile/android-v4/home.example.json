@@ -1,0 +1,22 @@
+{
+  "home_host": "YOUR_HOME_ADDRESS",
+  "home_port": 443,
+  "home_server_name": "ROUTER_ID.aegis.invalid",
+  "router_id": "ROUTER_ID_AS_32_LOWERCASE_HEX_CHARACTERS",
+  "client_ipv4": "10.77.77.2",
+  "client_prefix_length": 24,
+  "client_ipv6": "",
+  "client_ipv6_prefix_length": 128,
+  "relay_enabled": false,
+  "relay_host": "",
+  "relay_port": 443,
+  "relay_server_name": "",
+  "relay_ca_pem": "",
+  "dns_ipv4": "1.1.1.1",
+  "expected_home_ipv4": "",
+  "status_numeric_ip": "YOUR_STATUS_SERVICE_NUMERIC_IP",
+  "status_port": 443,
+  "status_server_name": "YOUR_STATUS_SERVICE_TLS_NAME",
+  "device_ca_pem": "-----BEGIN CERTIFICATE-----\nREPLACE_WITH_DEVICE_CA_CERTIFICATE\n-----END CERTIFICATE-----\n",
+  "status_https_ca_pem": "-----BEGIN CERTIFICATE-----\nREPLACE_WITH_HTTPS_CA_CERTIFICATE\n-----END CERTIFICATE-----\n"
+}
