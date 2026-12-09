@@ -29,6 +29,8 @@ public final class HomeVpnService extends VpnService {
     private static final int NOTIFICATION=4101;
     private final AtomicBoolean running=new AtomicBoolean(false);
     private volatile DirectHomeSession session;
+    private volatile DirectHomeSession pendingSession;
+    private final Object sessionsLock=new Object();
     private volatile Thread worker;
     private NotificationManager notifications;
     @Override public void onCreate(){super.onCreate();notifications=getSystemService(NotificationManager.class);notifications.createNotificationChannel(new NotificationChannel(CHANNEL,"Aegis Home connection",NotificationManager.IMPORTANCE_LOW));}
@@ -66,7 +68,23 @@ public final class HomeVpnService extends VpnService {
             SignedStatusAuthorizer auth=new SignedStatusAuthorizer(this,json.getString("status_numeric_ip"),json.getInt("status_port"),json.getString("status_server_name"),routerId,statusCa,deviceCa);
             while(running.get()) {
                 CountDownLatch stopped=new CountDownLatch(1);
-                DirectHomeSession attempt=new DirectHomeSession(this,auth,e->stopped.countDown());session=attempt;long started=android.os.SystemClock.elapsedRealtime();
+                DirectHomeSession attempt=new DirectHomeSession(this,auth,new DirectHomeSession.Listener() {
+                    @Override public void onStopped(Exception reason) { stopped.countDown(); }
+                    @Override public void onVpnEstablished(DirectHomeSession established) {
+                        synchronized(sessionsLock) {
+                            if(!running.get()) {
+                                established.close();
+                                return;
+                            }
+                            DirectHomeSession previous=session;
+                            session=established;
+                            pendingSession=null;
+                            if(previous!=null && previous!=established)previous.close();
+                        }
+                    }
+                });
+                synchronized(sessionsLock) { pendingSession=attempt; }
+                long started=android.os.SystemClock.elapsedRealtime();
                 if(!running.get()){attempt.close();session=null;break;}
                 try {if(config.relayEnabled)config.relaySecret=RelaySecretStore.load(this);update("Connecting; home egress unverified");attempt.start(config,tls);
                     if(stopped.getCount()>0){
@@ -77,10 +95,25 @@ public final class HomeVpnService extends VpnService {
                             if(stopped.getCount()>0)update(matched?"One IPv4 egress observation matched home":"Tunnel established; home egress unverified or mismatched");
                         } catch(Exception ignored){if(stopped.getCount()>0)update("Tunnel established; home egress unverified");}
                     }
-                    stopped.await();update("Connection lost; retrying. Local traffic may use the underlay unless Android lockdown is enabled.");}
+                    stopped.await();update("Connection lost; retrying. Traffic remains blocked by the VPN until reconnect. Enable Always-on VPN and block connections for protection if the service stops.");}
                 catch(InterruptedException e){Thread.currentThread().interrupt();break;}
-                catch(Exception e){update("Connection unavailable; retrying. Local traffic may use the underlay unless Android lockdown is enabled.");}
-                finally {attempt.close();session=null;}
+                catch(Exception e){
+                    update(session!=null
+                            ?"Connection unavailable; retrying. Traffic remains blocked by the VPN."
+                            :"VPN unavailable; traffic may use the underlay. Enable Always-on VPN and block connections.");
+                }
+                finally {
+                    synchronized(sessionsLock) {
+                        if(pendingSession==attempt)pendingSession=null;
+                        if(!running.get()) {
+                            attempt.close();
+                            if(session==attempt)session=null;
+                        } else if(session!=attempt) {
+                            // Failed before replacing the previous VPN interface.
+                            attempt.close();
+                        }
+                    }
+                }
                 if(!running.get())break;
                 if(android.os.SystemClock.elapsedRealtime()-started>300000)delay=2;
                 try{Thread.sleep(delay*1000L);}catch(InterruptedException e){Thread.currentThread().interrupt();break;}
@@ -96,7 +129,20 @@ public final class HomeVpnService extends VpnService {
         return new Notification.Builder(this,CHANNEL).setContentTitle("Aegis Home v4").setContentText(text).setSmallIcon(android.R.drawable.stat_sys_warning).setOngoing(true).addAction(new Notification.Action.Builder(null,"Disconnect",pending).build()).build();
     }
     private void update(String text){if(running.get())notifications.notify(NOTIFICATION,notification(text));}
-    private void stopConnection(){running.set(false);DirectHomeSession active=session;if(active!=null)active.close();Thread t=worker;if(t!=null)t.interrupt();}
+    private void stopConnection(){
+        running.set(false);
+        DirectHomeSession active;
+        DirectHomeSession pending;
+        synchronized(sessionsLock) {
+            active=session;
+            pending=pendingSession;
+            session=null;
+            pendingSession=null;
+        }
+        if(active!=null)active.close();
+        if(pending!=null&&pending!=active)pending.close();
+        Thread t=worker;if(t!=null)t.interrupt();
+    }
     @Override public void onRevoke(){stopConnection();stopSelf();super.onRevoke();}
     @Override public void onDestroy(){stopConnection();super.onDestroy();}
     @Override public IBinder onBind(Intent intent){return super.onBind(intent);}

@@ -16,7 +16,7 @@ Untested combinations must be labelled unsupported or unverified.
 | OpenWrt hardware | BPI-R4 on the `mediatek/filogic` target, with exact board revision and storage variant recorded before installation | Candidate only. Select the matching official image for the actual board. Installation, recovery, resource, firewall, WAN, and egress tests are required before listing it as supported. |
 | Linux portable gateway | Ubuntu 26.04.1 LTS, AMD64, exact kernel and nftables versions recorded | Use separate WAN, TUN, and dedicated AP-capable downstream interfaces. Pin the AP adapter/chipset and driver before hardware testing. |
 | Windows portable gateway | Windows 11 x64, current stable servicing build pinned at test start; exact Wintun version and adapter IDs recorded | The existing UWP tethering source is not proof that Windows will route tethered clients through Wintun. This pairing is only a candidate until build, package, routing, firewall, and client-egress tests pass. |
-| Android owner client | Test oldest declared API 33 and current API 36; record device model, vendor build, and security patch | Current Gradle configuration is `minSdk 33`, `compileSdk 35`, and `targetSdk 35`. Android 16/API 36 qualification requires upgrading the Android Gradle Plugin and compile/target SDK, then building and testing on API 36. |
+| Android owner client | Test oldest declared API 33 and current API 36; record device model, vendor build, and security patch | Source now declares `minSdk 33`, `compileSdk 36`, `targetSdk 36`, and Android Gradle Plugin 8.9.1. The host builds the API 36 APK and five unit tests, but physical API 33/API 36 device qualification remains open. |
 | iOS | Excluded from this first-release scope | It was not selected for this phase. No iOS gateway or owner-client support is implied. |
 
 OpenWrt 25.12.6 publishes target-specific images, including `mediatek/filogic`
@@ -95,16 +95,26 @@ points for a qualification run, not endorsements of product compatibility.
 
 ## Current host evidence and blockers
 
-- `go test ./...` passes on Windows.
+- Native `go build ./...` and a fresh `go test -count=1 -cover ./...` pass on
+  Windows. Nine selected Go suites passed ten repeated runs each. Seven CLI
+  help paths pass, which does not verify their full runtime journeys. The
+  telemetry and status-client packages currently have 100% statement coverage;
+  root engine, TUN, and update verifier remain at 9.8%, 4.3%, and 35.1%.
+  Linux ARM64 and Windows AMD64 cross-builds and `go mod verify` pass.
 - Docker is unavailable; Node.js 24.13.0 is installed. There is no browser
   tier in this proposed scope.
 - This host has no Android SDK platform `android-35/android.jar`, Android
   platform tools, .NET SDK, Swift/Xcode, OpenWrt SDK, or target router/device.
 - Race testing is blocked by `CGO_ENABLED=0` and no C compiler. `go vet`
-  reports two Wintun unsafe-pointer warnings.
+  reports two Wintun unsafe-pointer warnings. Cached Gradle was used to attempt
+  Android tests/build, but the configured SDK path has no installed SDK.
 - No OpenWrt package installation, Linux kernel gateway, Windows tethering,
   Android runtime, home-ISP egress, or physical downstream-client acceptance
   has been demonstrated.
+- `.github/workflows/ci.yml` defines repeatable Go, cross-build, shell syntax,
+  race/vet, and Android build jobs, but has not yet run on GitHub Actions.
+- Detailed local results, including exact exit codes and blockers, are in
+  [runtime-validation-report.md](./runtime-validation-report.md).
 
 ## Primary references
 

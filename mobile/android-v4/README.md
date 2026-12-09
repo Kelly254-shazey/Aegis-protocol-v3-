@@ -1,10 +1,12 @@
-# Android v4 owner-device client — not production ready
+# Android v4 owner-device client — development build
 
 This Android 13+ Gradle project provides an owner-device VPN interface for the current v4 IP packet transport. It includes a basic import/connect/disconnect UI; encrypted PKCS#12 identity import; a foreground `VpnService`; protected underlying TCP sockets; mutual TLS, hostname and ALPN checking; signed home-device status checks; packet forwarding; and retries while the foreground service remains active. Direct and relay transport, an optional IPv6 address/default route, and a single observed IPv4 home-egress comparison are implemented in source. A 32-byte relay secret can be imported separately and stored encrypted with an Android Keystore AES-GCM key. No password is deliberately persisted.
 
 ## Build status
 
-Requires an Android SDK 35, JDK 17+, Gradle 8.7 and Android Gradle Plugin 8.6.1. The Java source compiled against the Android 35 API jar using `javac` with Java 11 language target. A complete Gradle `:app:assembleDebug` attempt timed out. A separately built APK was assembled using Android SDK `javac`, `d8`, `aapt2`, `zipalign` and `apksigner` and saved at `../../artifacts/Aegis-v4-android-debug.apk`; the APK signature verifies. It is signed with a temporary local development key, which was not retained. Future builds with a different signing key cannot update this installation without uninstalling it. This is not a production release. No code in this project has been run on Android or security-reviewed. No device or Android version is declared supported.
+Requires Android SDK 36, JDK 17+, Gradle 9.6.1 and Android Gradle Plugin 8.9.1. The project has been compiled and assembled against API 36 on this host. Five local `DirectHomeSession.Config` unit tests pass. The source is not production signed and has not been run on a physical Android device. API 33 and API 36 OS acceptance, VPN foreground behavior, lockdown, roaming, IPv6 and real egress remain open.
+
+From the repository root on Windows, run `.\mobile\android-v4\gradlew.bat -p .\mobile\android-v4 :app:testDebugUnitTest :app:assembleDebug`. The checked-in Gradle wrapper also lets the Java language server import the Android and JUnit classpaths.
 
 ## Configuration and manual credential import
 
@@ -14,7 +16,7 @@ Import the JSON and an encrypted PKCS#12 containing the enrolled client certific
 
 The optional `expected_home_ipv4` field can compare **one** HTTPS observer request made on an Android-reported VPN network with a separately measured home address. A match is not proof that all traffic, DNS, IPv6, or downstream traffic uses the home ISP. A mismatch or failure is reported as unverified; it does not automatically block the session. Observer DNS resolution, asymmetric paths, changing home IPs, CGNAT, and an observer behind a reverse proxy affect the result.
 
-Closing the VpnService interface on connection failure may restore app traffic to the underlay unless the user enables an OS-supported always-on VPN lockdown. The app does not configure lockdown itself. It cannot recover unattended after process death or reboot without re-entering the identity password. Relay fallback selection, network migration, robust DNS and IPv6 policy, platform lifecycle, and fail-closed behavior remain untested.
+Transport failure preserves an established VPN TUN while the service retries, so removal of 0/0 routes and leakage to the underlay should not happen as an immediate consequence of TLS/socket loss. Android OS lockdown/always-on behavior is still user-controlled and cannot be configured by application code. The UI provides an Always-on/VPN settings action. It cannot recover unattended after process death or reboot without re-entering the identity password. Relay fallback, network migration, robust DNS, IPv6 policy, process-death, reboot and physical fail-closed behavior remain device acceptance gates.
 
 This app does **not** implement Android hotspot/tethered-client forwarding. `VpnService` alone does not establish that tethered traffic passes through the custom connection. Do not use this build for sensitive traffic or advertise it as supported. Official references: https://developer.android.com/develop/connectivity/vpn and https://developer.android.com/reference/android/net/VpnService .
 

@@ -1,0 +1,33 @@
+batch_id: b8f8625e-fix-directive-gaps
+status: PARTIAL
+completed_tasks:
+  - "Removed unsafe Wintun packet slicing and restored clean go vet."
+  - "Added engine start validation and cleanup on transport failure."
+  - "Preserved Android TUN routing across transport failure/retry."
+  - "Moved Android default-route TUN establishment ahead of network handshakes and added replacement-session handoff."
+  - "Added Android fail-closed settings action and direct/relay configuration validation."
+  - "Upgraded Android compile/target SDK to API 36 and AGP to 8.9.1."
+  - "Added five Android configuration unit tests."
+verification:
+  go_tests: PASS
+  go_vet: PASS
+  go_build: PASS
+  android_api36_build: PASS
+  apk_debug_signature_verification: PASS
+  android_unit_tests: PASS
+  android_test_count: 5
+  android_failures: 0
+  race_tests: NOT_TESTED
+  windows_wintun_device: NOT_TESTED
+  openwrt_hardware: NOT_TESTED
+  android_device_egress: NOT_TESTED
+  android_device_connected: false
+  portable_hotspot: NOT_TESTED
+  ios: NOT_TESTED
+  relay_cgnat: NOT_TESTED
+  public_ipv4_ipv6_egress: NOT_TESTED
+warnings:
+  - severity: CRITICAL
+    message: "Physical router, Android device, Windows tethering, public egress and fail-closed packet evidence remain required before production or support claims."
+  - severity: HIGH
+    message: "Race detector and CGO hardware validation remain unavailable on this host."

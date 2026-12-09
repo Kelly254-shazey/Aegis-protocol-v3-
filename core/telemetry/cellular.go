@@ -7,13 +7,13 @@ import (
 
 // CellularMetrics holds real-time modem indicators reported by the Android OS.
 type CellularMetrics struct {
-	RSRP          int       // Reference Signal Received Power in dBm (-140 to -44)
-	RSRQ          int       // Reference Signal Received Quality in dB (-20 to -3)
-	RSSNR         int       // Signal-to-Noise Ratio in dB
-	CellID        string    // Active Tower ECI / CGI
-	NetworkType   string    // e.g., "LTE", "NR_NSA", "NR_SA", "HSPA"
-	MeasuredLoss  float64   // Moving average packet loss percentage (0.0 to 100.0)
-	LastUpdated   time.Time
+	RSRP         int     // Reference Signal Received Power in dBm (-140 to -44)
+	RSRQ         int     // Reference Signal Received Quality in dB (-20 to -3)
+	RSSNR        int     // Signal-to-Noise Ratio in dB
+	CellID       string  // Active Tower ECI / CGI
+	NetworkType  string  // e.g., "LTE", "NR_NSA", "NR_SA", "HSPA"
+	MeasuredLoss float64 // Moving average packet loss percentage (0.0 to 100.0)
+	LastUpdated  time.Time
 }
 
 // Listener provides callbacks when cellular metrics change.
@@ -44,8 +44,7 @@ func (m *Manager) RegisterListener(l Listener) {
 
 // UpdateFromAndroid is invoked by the Android Kotlin/Java JNI bridge.
 func (m *Manager) UpdateFromAndroid(rsrp, rsrq, rssnr int, cellID, networkType string, loss float64) {
-	m.mu.Lock()
-	m.current = CellularMetrics{
+	metrics := CellularMetrics{
 		RSRP:         rsrp,
 		RSRQ:         rsrq,
 		RSSNR:        rssnr,
@@ -54,12 +53,15 @@ func (m *Manager) UpdateFromAndroid(rsrp, rsrq, rssnr int, cellID, networkType s
 		MeasuredLoss: loss,
 		LastUpdated:  time.Now(),
 	}
+
+	m.mu.Lock()
+	m.current = metrics
 	listeners := make([]Listener, len(m.listeners))
 	copy(listeners, m.listeners)
 	m.mu.Unlock()
 
 	for _, l := range listeners {
-		l.OnRadioMetricsUpdated(m.current)
+		l.OnRadioMetricsUpdated(metrics)
 	}
 }
 

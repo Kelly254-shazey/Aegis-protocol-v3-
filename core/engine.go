@@ -51,6 +51,12 @@ func (e *Engine) Start(relayEndpoint string, serverName string, tunFd int) error
 	if e.isRunning.Load() {
 		return ErrAlreadyRunning
 	}
+	if relayEndpoint == "" || serverName == "" {
+		return errors.New("aegis: relay endpoint and server name are required")
+	}
+	if tunFd < 0 {
+		return errors.New("aegis: invalid TUN file descriptor")
+	}
 
 	// 1. Initialize FEC Encoder (Default 10:1 healthy link)
 	enc, err := fec.NewEncoder(10, 1)
@@ -81,10 +87,24 @@ func (e *Engine) Start(relayEndpoint string, serverName string, tunFd int) error
 	// In Android, the caller passes a protected UDP socket or connects directly
 	udpConn, err := net.ListenUDP("udp", &net.UDPAddr{Port: 0})
 	if err != nil {
+		if e.cancel != nil {
+			e.cancel()
+		}
+		if e.tunFile != nil {
+			_ = e.tunFile.Close()
+			e.tunFile = nil
+		}
 		return err
 	}
 
 	if err := e.client.Connect(e.ctx, udpConn); err != nil {
+		_ = udpConn.Close()
+		_ = e.client.Close()
+		e.cancel()
+		if e.tunFile != nil {
+			_ = e.tunFile.Close()
+			e.tunFile = nil
+		}
 		return err
 	}
 

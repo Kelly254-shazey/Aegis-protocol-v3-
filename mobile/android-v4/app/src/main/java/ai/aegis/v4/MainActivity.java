@@ -27,6 +27,7 @@ public final class MainActivity extends Activity {
         TextView title=new TextView(this);title.setText("Aegis Home v4 — remote client");title.setTextSize(24);root.addView(title);
         TextView note=new TextView(this);note.setText("Import your configuration and encrypted PKCS#12 identity. This is an unvalidated development build. Hotspot sharing is not supported. A connected tunnel does not prove home egress.");root.addView(note);
         status=new TextView(this);status.setText("Import configuration and identity to begin.");root.addView(status);
+        Button failClosed=new Button(this);failClosed.setText("Open VPN settings to enable Always-on + block connections");failClosed.setOnClickListener(v->startActivity(new Intent("android.settings.VPN_SETTINGS")));root.addView(failClosed);
         Button config=new Button(this);config.setText("Import configuration JSON");config.setOnClickListener(v->pick(PICK_CONFIG));root.addView(config);
         Button identity=new Button(this);identity.setText("Import encrypted identity PKCS#12");identity.setOnClickListener(v->pick(PICK_IDENTITY));root.addView(identity);
         Button relay=new Button(this);relay.setText("Import relay secret (optional)");relay.setOnClickListener(v->pick(PICK_RELAY));root.addView(relay);

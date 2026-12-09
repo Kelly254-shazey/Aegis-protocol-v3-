@@ -81,5 +81,12 @@ func (c *Client) Check(ctx context.Context, peer *x509.Certificate, role string)
 	if e = d.Decode(&status); e != nil {
 		return e
 	}
+	var trailing any
+	if e = d.Decode(&trailing); !errors.Is(e, io.EOF) {
+		if e == nil {
+			return errors.New("unexpected trailing status data")
+		}
+		return e
+	}
 	return identity.VerifyStatus(status, c.signer, peer, role, time.Now())
 }

@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go-tests:
+    name: Go tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - name: Verify module checksums
+        run: go -C core mod verify
+      - name: Run unit and loopback integration tests
+        run: go -C core test -count=1 ./...
+
+  go-quality:
+    name: Go quality and OpenWrt script syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - name: Vet Go packages
+        run: go -C core vet ./...
+      - name: Race-enabled Go tests
+        run: go -C core test -race -count=1 ./...
+      - name: Check OpenWrt shell scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          for script in \
+            deploy/openwrt/aegis-v4.init \
+            deploy/openwrt/aegis-v4-fw4 \
+            deploy/openwrt/aegis-v4-hotplug; do
+            sh -n "$script"
+          done
+
+  go-cross-build:
+    name: Go cross-build (${{ matrix.goos }}/${{ matrix.goarch }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+          - goos: linux
+            goarch: arm64
+          - goos: windows
+            goarch: amd64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - name: Compile all Go packages
+        shell: bash
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+        run: go -C core build ./...
+
+  android-debug-build:
+    name: Android debug build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.6.1"
+      - name: Install Android SDK platform
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Compile and assemble Android app
+        working-directory: mobile/android-v4
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug

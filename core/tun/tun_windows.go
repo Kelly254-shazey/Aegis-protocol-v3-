@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -134,8 +135,22 @@ func (t *windowsTun) Read(buf []byte) (int, error) {
 				t.mu.RUnlock()
 				return 0, io.ErrShortBuffer
 			}
-			n := copy(buf, unsafe.Slice((*byte)(unsafe.Pointer(p)), int(size)))
+			packet := make([]byte, int(size))
+			var copied uintptr
+			copyErr := windows.ReadProcessMemory(windows.CurrentProcess(), p, &packet[0], uintptr(size), &copied)
+			if copyErr != nil {
+				t.release.Call(uintptr(t.session), p)
+				t.mu.RUnlock()
+				return 0, fmt.Errorf("tun: copy received packet: %w", copyErr)
+			}
+			if copied != uintptr(size) {
+				t.release.Call(uintptr(t.session), p)
+				t.mu.RUnlock()
+				return 0, io.ErrUnexpectedEOF
+			}
+			n := copy(buf, packet)
 			t.release.Call(uintptr(t.session), p)
+			runtime.KeepAlive(packet)
 			t.mu.RUnlock()
 			return n, nil
 		}
@@ -168,8 +183,17 @@ func (t *windowsTun) Write(buf []byte) (int, error) {
 	if p == 0 {
 		return 0, fmt.Errorf("tun: allocate packet: %w", err)
 	}
-	copy(unsafe.Slice((*byte)(unsafe.Pointer(p)), len(buf)), buf)
+	packet := append([]byte(nil), buf...)
+	var written uintptr
+	copyErr := windows.WriteProcessMemory(windows.CurrentProcess(), p, &packet[0], uintptr(len(packet)), &written)
+	if copyErr != nil {
+		return 0, fmt.Errorf("tun: copy outbound packet: %w", copyErr)
+	}
+	if written != uintptr(len(packet)) {
+		return 0, io.ErrUnexpectedEOF
+	}
 	t.send.Call(uintptr(t.session), p)
+	runtime.KeepAlive(packet)
 	return len(buf), nil
 }
 func (t *windowsTun) Close() error {

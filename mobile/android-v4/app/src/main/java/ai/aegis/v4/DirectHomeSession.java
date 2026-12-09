@@ -35,7 +35,10 @@ public final class DirectHomeSession implements Closeable {
         // network traffic used for this check must avoid recursive routing.
         void verifyRouter(X509Certificate router) throws Exception;
     }
-    public interface Listener { void onStopped(Exception reason); }
+    public interface Listener {
+        void onStopped(Exception reason);
+        default void onVpnEstablished(DirectHomeSession session) {}
+    }
     public static final class Config {
         public String endpointHost;
         public int endpointPort;
@@ -50,6 +53,26 @@ public final class DirectHomeSession implements Closeable {
         public int relayPort;
         public SSLContext relayContext;
         public byte[] relaySecret;
+        public void validateBasic() {
+            if (endpointHost == null || endpointHost.isEmpty() ||
+                    tlsServerName == null || tlsServerName.isEmpty() ||
+                    clientIPv4 == null || clientIPv4.isEmpty() ||
+                    dnsIPv4 == null || dnsIPv4.isEmpty() ||
+                    endpointPort < 1 || endpointPort > 65535 ||
+                    clientPrefixLength < 0 || clientPrefixLength > 32) {
+                throw new IllegalArgumentException("invalid direct connection configuration");
+            }
+            if (clientIPv6 != null && !clientIPv6.isEmpty() &&
+                    (clientIPv6PrefixLength < 0 || clientIPv6PrefixLength > 128)) {
+                throw new IllegalArgumentException("invalid IPv6 prefix");
+            }
+            if (relayEnabled && (relayHost == null || relayHost.isEmpty() ||
+                    relayServerName == null || relayServerName.isEmpty() ||
+                    relayPort < 1 || relayPort > 65535 || relayContext == null ||
+                    relaySecret == null || relaySecret.length != 32)) {
+                throw new IllegalArgumentException("invalid relay configuration");
+            }
+        }
     }
 
     private final VpnService service;
@@ -70,15 +93,29 @@ public final class DirectHomeSession implements Closeable {
 
     /** Call on a worker thread only after VpnService.prepare has succeeded. */
     public void start(Config c, SSLContext context) throws Exception {
-        if (c == null || context == null || c.endpointHost == null || c.tlsServerName == null ||
-                c.clientIPv4 == null || c.dnsIPv4 == null || c.endpointPort < 1 || c.endpointPort > 65535 ||
-                c.clientPrefixLength < 0 || c.clientPrefixLength > 32 || stopped.get())
+        if (c == null || context == null || stopped.get())
             throw new IllegalArgumentException("invalid configuration");
         try {
+            c.validateBasic();
             // Protect the exact socket that carries the TLS session, before connect.
             registerRaw(new Socket());
             if (!service.protect(raw)) throw new IOException("Android refused to protect transport socket");
             if(c.relayEnabled && (c.relayHost==null || c.relayServerName==null || c.relayPort<1 || c.relayPort>65535 || c.relayContext==null || c.relaySecret==null || c.relaySecret.length!=32)) throw new IllegalArgumentException("invalid relay configuration");
+
+            VpnService.Builder b=service.new Builder();
+            b.setSession("Aegis Home v4").setMtu(1280).setBlocking(true)
+                    .addAddress(c.clientIPv4,c.clientPrefixLength).addRoute("0.0.0.0",0)
+                    .addDnsServer(c.dnsIPv4);
+            if(c.clientIPv6!=null && !c.clientIPv6.isEmpty()) {
+                b.addAddress(c.clientIPv6,c.clientIPv6PrefixLength).addRoute("::",0);
+            }
+            // Install the default routes before any network handshake. Until
+            // the authenticated tunnel is ready, packets block on this TUN.
+            ParcelFileDescriptor established=b.establish();
+            if (established==null) throw new IOException("Android did not establish packet interface");
+            registerTun(established);
+            listener.onVpnEstablished(this);
+
             raw.connect(new InetSocketAddress(c.relayEnabled?c.relayHost:c.endpointHost, c.relayEnabled?c.relayPort:c.endpointPort), 15000);
             raw.setSoTimeout(15000);
             Socket carrier=raw;
@@ -101,20 +138,6 @@ public final class DirectHomeSession implements Closeable {
             router=(X509Certificate)tls.getSession().getPeerCertificates()[0];
             authorizer.verifyRouter(router);
             tls.setSoTimeout(0);
-            VpnService.Builder b=service.new Builder();
-            b.setSession("Aegis Home v4").setMtu(1280).setBlocking(true)
-                    .addAddress(c.clientIPv4,c.clientPrefixLength).addRoute("0.0.0.0",0)
-                    .addDnsServer(c.dnsIPv4);
-            if(c.clientIPv6!=null && !c.clientIPv6.isEmpty()) {
-                if(c.clientIPv6PrefixLength<0||c.clientIPv6PrefixLength>128)throw new IllegalArgumentException("invalid IPv6 prefix");
-                b.addAddress(c.clientIPv6,c.clientIPv6PrefixLength).addRoute("::",0);
-            }
-            // With no IPv6 address or route Android blocks that family; do not
-            // call allowFamily(AF_INET6), which could leak to the underlay.
-            if (stopped.get()) throw new IOException("session stopped before VPN establishment");
-            ParcelFileDescriptor established=b.establish();
-            if (established==null) throw new IOException("Android did not establish packet interface");
-            registerTun(established);
             final FileInputStream fromTun=new FileInputStream(tun.getFileDescriptor());
             final FileOutputStream toTun=new FileOutputStream(tun.getFileDescriptor());
             final DataInputStream fromHome=new DataInputStream(tls.getInputStream());
@@ -131,22 +154,33 @@ public final class DirectHomeSession implements Closeable {
                 catch(Exception e){ fail(e); }
             },"aegis-v4-inbound").start();
             monitor.scheduleWithFixedDelay(() -> { try { authorizer.verifyRouter(router); } catch(Exception e) { fail(e); } },15,15,TimeUnit.SECONDS);
-        } catch(Exception e) { close(); throw e; }
+        } catch(Exception e) { fail(e); throw e; }
         finally { if(c.relaySecret!=null)Arrays.fill(c.relaySecret,(byte)0); }
     }
-    private void fail(Exception e) { if (stopped.compareAndSet(false,true)) { cleanup(); listener.onStopped(e); } }
+    private void fail(Exception e) {
+        if (stopped.compareAndSet(false,true)) {
+            // Preserve the established blocking VPN TUN across transport loss.
+            // Closing it would remove 0/0 routes and allow traffic to use the
+            // untrusted underlay while the worker retries.
+            cleanup(false);
+            listener.onStopped(e);
+        }
+    }
     // Register each resource under the same lock used by cleanup. If stop raced
     // with construction, close the newly created resource instead of leaking it.
     private void registerRaw(Socket s) throws IOException { synchronized(resources) { if(stopped.get()) { s.close(); throw new IOException("session stopped"); } raw=s; } }
     private void registerTLS(SSLSocket s) throws IOException { synchronized(resources) { if(stopped.get()) { s.close(); throw new IOException("session stopped"); } tls=s; } }
     private void registerTun(ParcelFileDescriptor p) throws IOException { synchronized(resources) { if(stopped.get()) { p.close(); throw new IOException("session stopped"); } tun=p; } }
-    private void cleanup() {
+    private void cleanup() { cleanup(true); }
+    private void cleanup(boolean closeTun) {
         monitor.shutdownNow();
         Socket r; SSLSocket t; ParcelFileDescriptor p;
         synchronized(resources) { r=raw; t=tls; p=tun; }
         try {if(t!=null)t.close();}catch(IOException ignored){}
         try {if(r!=null)r.close();}catch(IOException ignored){}
-        try {if(p!=null)p.close();}catch(IOException ignored){}
+        if(closeTun) {
+           try {if(p!=null)p.close();}catch(IOException ignored){}
+        }
     }
-    @Override public void close() { if(stopped.compareAndSet(false,true))cleanup(); }
+    @Override public void close() { stopped.set(true); cleanup(true); }
 }
