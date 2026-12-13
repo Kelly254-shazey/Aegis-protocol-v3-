@@ -131,3 +131,28 @@ Coverage is statement execution, not proof of feature completeness or correctnes
 ## Updated verdict
 
 **Overall: FAIL - NOT PRODUCTION READY.** Build, vet, full Go tests, cross-builds, fuzz smoke, and simulated acceptance pass in this workspace. Race-detector evidence remains unavailable locally, and no physical router, Windows/Android/iOS device, Wintun route, hotspot, CGNAT, relay, or public-egress path has been qualified. `go test -race`, k6 load, soak, independent security review, and the remote CI workflow remain outstanding.
+
+## Process-level live verification (2026-12-13)
+
+Beyond in-process tests, six real Windows amd64 binaries were built and run as separate OS processes against real loopback TCP/UDP and TLS 1.3:
+
+| Check | Result |
+|---|---|
+| Built `aegis-v4-control`, `-enroll`, `-relay`, `-update-sign`, `-update-verify`, `-compat` | PASS (6 real executables) |
+| Started control plane on `127.0.0.1:18443` with real TLS cert, CA, state file, and registry | PASS |
+| HTTPS `GET /v4/health`, `/v4/compatibility`, `/v4/egress`, `/metrics`, `/ui/` | PASS (200 each; UI 19,788-byte HTML; Prometheus series present) |
+| Admin route without bearer token | PASS (401) |
+| Issued 1 router + 2 client enrollment tokens over HTTPS | PASS |
+| Ran the real `aegis-v4-enroll` process three times; each wrote an Ed25519 key and CA-verified device certificate | PASS |
+| Created two non-overlapping pairings; duplicate router/CIDR rejected; signed device status; revocation persisted; audit populated | PASS |
+| Started the real `aegis-v4-relay` process; two mTLS clients joined via the rendezvous protocol; opaque bidirectional forwarding verified with forced ALPN `aegis-relay-v4` | PASS |
+| Ran real `aegis-v4-update-sign` then `-update-verify` on a local artifact | PASS |
+| Negative update checks: minimum-sequence downgrade, single-byte artifact tamper, durable sequence floor 7 vs manifest 5 | PASS (all rejected, exit 1) |
+| Ran real `aegis-v4-compat -validate` on the repo registry | PASS (2 devices valid) |
+| Ran real `aegis-v4-compat -discover -wait 2s` | PASS; it found the host's actual default gateway `192.168.1.1` on interface `WiFi` (real LAN, not a fixture) |
+| Invalid registry validation | PASS (rejected, exit 1) |
+| `go test -race` | NOT TESTED again: `cgo: C compiler "gcc" not found` (real failure captured) |
+
+Observation: the harness generated Ed25519 TLS server certificates. Go clients and the Go enrollment binary negotiated them, but Windows `curl.exe`/Schannel rejected the handshake with "peer doesn't support any of the certificate's signature algorithms". This is a certificate-algorithm compatibility caveat for operator-issued certs (use a widely supported ECDSA/RSA cert for browser-facing endpoints), not a control-plane code defect.
+
+This run proves the host-runnable control plane, enrollment CLI, relay, update tools, and discovery work as real processes with no errors. It does **not** test packet forwarding through a real TUN/firewall, router installation/rollback, mobile/Windows VPN lifecycle, hotspot, CGNAT, or public egress. Overall verdict is unchanged: **NOT PRODUCTION READY** pending hardware, live-network, race, load, soak, and independent security evidence.
