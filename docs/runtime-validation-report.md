@@ -183,7 +183,10 @@ This run proves the host-runnable control plane, enrollment CLI, relay, update t
 | `go test -count=1 ./...` | PASS | All packages passed, including new `v4/provisioning` fake-runner tests. |
 | Cross-build `linux/amd64`, `linux/arm64`, `linux/arm`, `linux/mips64`, `linux/mips`, `windows/amd64` | PASS | Exit 0, `CGO_ENABLED=0`. |
 | `bash -n` on `aegis-v4.init`, `aegis-v4-hotplug`, `aegis-v4-fw4` | PASS | Exit 0 via WSL. |
-| Android `:app:testDebugUnitTest :app:assembleDebug` | PASS | `BUILD SUCCESSFUL`; `app-debug.apk` produced. |
+| Android `:app:testDebugUnitTest :app:assembleDebug` | PASS | `BUILD SUCCESSFUL`; 7/7 unit tests, including complete/wrong-length relay config; `app-debug.apk` produced. |
+| Fuzz smoke (15 targets, 3s each) | PASS | `homepolicy`, `v4/identity`, `v4/packetstream`, `v4/updateverify`, `v4/rendezvous`, `v4/compat`; no panics. |
+| Linux MTU ioctl layout test | PASS | `go test ./tun` plus `GOOS=linux go vet ./tun`. |
+| Android `:app:lintDebug` | NOT RUN | `lint-gradle` not cached offline; online download timed out. |
 | Real router / physical Android / live CGNAT / public egress | NOT TESTED | No hardware or external network attached. |
 | Router-side MTU ioctl and OpenWrt scripts at runtime | NOT TESTED | Requires `/dev/net/tun` + `CAP_NET_ADMIN` and a real OpenWrt device. |
 | `go test -race` | NOT RUN | No C compiler / `CGO_ENABLED=0` on this host. |

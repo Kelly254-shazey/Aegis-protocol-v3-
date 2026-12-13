@@ -13,9 +13,12 @@ recorded evidence. Do not advance a gate until every pass criterion is met.
 
 **Already proven on this host (Windows amd64):** real separate-process control plane,
 enrollment CLI, relay, update sign/verify, and compat discovery; in-process QUIC/CONNECT-IP
-data paths over loopback. **Not yet proven:** race detector, router install/rollback, real
-TUN/firewall forwarding, hotspot, mobile/Windows VPN, CGNAT/relay over internet, egress,
-load, soak, audit.
+data paths over loopback; full `go build/vet/test`, linux/windows cross-builds, and short fuzz
+smoke; OpenWrt provisioning-helper command construction via fake runner; Android JVM unit tests
+and `assembleDebug` APK. **Not yet proven:** race detector, router install/rollback, real
+TUN/firewall forwarding, OpenWrt script execution, hotspot, mobile/Windows VPN, CGNAT/relay over
+internet, egress, load, soak, audit. Android lint is blocked locally (uncached/timed-out
+dependencies).
 
 ---
 

@@ -1,6 +1,7 @@
 package ai.aegis.v4;
 
 import org.junit.Test;
+import javax.net.ssl.SSLContext;
 import static org.junit.Assert.assertThrows;
 
 public class DirectHomeSessionConfigTest {
@@ -50,5 +51,29 @@ public class DirectHomeSessionConfigTest {
         config.relayServerName = "relay.aegis.invalid";
         config.relayPort = 443;
         assertThrows(IllegalArgumentException.class, config::validateBasic);
+    }
+
+    @Test
+    public void rejectsWrongLengthRelaySecret() throws Exception {
+        DirectHomeSession.Config config = validConfig();
+        config.relayEnabled = true;
+        config.relayHost = "192.0.2.20";
+        config.relayServerName = "relay.aegis.invalid";
+        config.relayPort = 443;
+        config.relayContext = SSLContext.getInstance("TLS");
+        config.relaySecret = new byte[31];
+        assertThrows(IllegalArgumentException.class, config::validateBasic);
+    }
+
+    @Test
+    public void acceptsCompleteRelayConfig() throws Exception {
+        DirectHomeSession.Config config = validConfig();
+        config.relayEnabled = true;
+        config.relayHost = "192.0.2.20";
+        config.relayServerName = "relay.aegis.invalid";
+        config.relayPort = 443;
+        config.relayContext = SSLContext.getInstance("TLS");
+        config.relaySecret = new byte[32];
+        config.validateBasic();
     }
 }
