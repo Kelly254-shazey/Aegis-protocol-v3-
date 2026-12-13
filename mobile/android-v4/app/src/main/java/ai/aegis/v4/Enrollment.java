@@ -29,7 +29,7 @@ import javax.security.auth.x500.X500Principal;
 /** Explicit owner-initiated enrollment; untested and not production provisioning. */
 final class Enrollment {
     private static final byte[] ED25519_SPKI_PREFIX = new byte[]{0x30,0x2a,0x30,0x05,0x06,0x03,0x2b,0x65,0x70,0x03,0x21,0x00};
-    private static String b64(byte[] bytes) { return Base64.encodeToString(bytes,Base64.NO_WRAP|Base64.NO_PADDING); }
+    private static String b64(byte[] bytes) { return Base64.encodeToString(bytes,Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING); }
     private static X509Certificate certificate(String pem) throws Exception {
         return (X509Certificate)CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(pem.getBytes(StandardCharsets.US_ASCII)));
     }

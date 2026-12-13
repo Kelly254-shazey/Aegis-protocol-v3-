@@ -1,6 +1,8 @@
 # Aegis v4 identity and status API
 
-This document describes the experimental API implemented by `core/v4/identity`. It is not a production IAM, billing, payment, or account API. The old `/api/v3` billing and QR-pairing endpoints have been removed.
+This document describes the experimental control-plane API implemented by `core/v4/identity`. It is not a production IAM, billing, payment, or account API. The old `/api/v3` billing and QR-pairing endpoints have been removed.
+
+The data plane is documented separately: see [`docs/THREAT_MODEL.md`](THREAT_MODEL.md), [`docs/OPERATIONS_RUNBOOK.md`](OPERATIONS_RUNBOOK.md), and [ADR 0002](adr/0002-data-plane-protocol-profiles.md). The relay, QUIC datagram, and RFC 9484 CONNECT-IP paths do not use this HTTP API for packet carriage.
 
 ## Transport and authorization
 
@@ -8,7 +10,8 @@ This document describes the experimental API implemented by `core/v4/identity`. 
 - Administrative routes require `Authorization: Bearer <admin-token>`. The configured token is base64url-encoded 32-byte random data stored in a private file.
 - Device enrollment is authorized by a one-time token and Ed25519 proof of possession.
 - Device status responses are CA-signed, short-lived assertions. V4 endpoints must verify the signature, device role, certificate hash, expiry and revocation status.
-- Current implementation has no production rate limiting, multi-tenant identity, HA state, key rotation workflow, or comprehensive abuse controls. Do not expose it as a production service.
+- Requests are limited per client IP by a bounded token-bucket limiter (default 50 requests/second, burst 100). Rejected requests receive `429` with `Retry-After: 1`. The limiter keys on the TCP peer address and never trusts forwarded headers.
+- Current implementation has no production multi-tenant identity, HA state, key rotation workflow, or comprehensive abuse controls. Do not expose it as a production service.
 
 ## Endpoints
 
@@ -79,8 +82,54 @@ Returns the HTTP peer address observed by the server:
 
 This is one-request address observation, not proof of tunnel routing, leak protection, DNS behavior, or general home egress. The server does not trust forwarded-address headers.
 
+### `GET /v4/health`
+
+Unauthenticated liveness/readiness summary:
+
+```json
+{"status":"ok","devices":12,"active_pairings":9}
+```
+
+`active_pairings` counts non-revoked pairings only. This endpoint does not prove that any data path is forwarding.
+
+### `GET /v4/compatibility`
+
+Unauthenticated read-only copy of the loaded compatibility registry. When no registry is configured it returns an empty version-1 registry. The registry is source-controlled; this endpoint cannot add or modify devices.
+
+### `GET /metrics` and `GET /v4/metrics`
+
+When metrics are enabled, `GET /metrics` returns Prometheus text exposition and `GET /v4/metrics` returns a JSON snapshot. Both are unauthenticated and must be bound to a private interface in deployment.
+
+### `GET /v4/pairings` — administrator
+
+Returns all pairing records, including revoked ones.
+
+### `POST /v4/pairings` — administrator
+
+Request:
+
+```json
+{
+  "owner_id": "owner-1",
+  "router_id": "<router device id>",
+  "client_id": "<client device id>",
+  "allocated_cidr": "10.77.30.0/24",
+  "relay_endpoint": "relay.example:443"
+}
+```
+
+Response `201` is the created pairing with an opaque session ID. Creation requires an existing, non-revoked router and client, a valid CIDR, and a non-empty relay endpoint. A router/CIDR allocation may not be reused, so client address space cannot overlap.
+
+### `POST /v4/pairings/{id}/revoke` — administrator
+
+Marks a pairing revoked. Response `200` means the registry was updated; it does not terminate an already-established relay session immediately.
+
+### `GET /v4/audit` — administrator
+
+Returns the bounded (last 500) audit event log of enrollment and revocation actions.
+
 ## Errors and limits
 
-Malformed JSON is rejected; unknown fields and trailing JSON are rejected. Request bodies are capped at 4 KiB. Administrative requests without a valid bearer token receive `401`. Invalid/expired enrollment attempts are rejected. Detailed status behavior is defined in `core/v4/identity/http.go` and `core/v4/identity/status.go`.
+Malformed JSON is rejected; unknown fields and trailing JSON are rejected. Request bodies are capped at 4 KiB. Administrative requests without a valid bearer token receive `401`. Requests over the per-IP rate limit receive `429` with `Retry-After: 1`. Invalid/expired enrollment attempts are rejected. Detailed status behavior is defined in `core/v4/identity/http.go` and `core/v4/identity/status.go`.
 
 No backwards-compatible `/api/v3` endpoints are provided.

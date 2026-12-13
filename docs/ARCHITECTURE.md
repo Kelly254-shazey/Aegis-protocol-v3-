@@ -45,7 +45,8 @@ Operating-system APIs are part of the capability boundary. Android and iOS packe
 
 ## Components
 
-- `core/v4/bridge` and `core/v4/packetstream`: packet policy and framing.
+- `core/v4/bridge` exposes a packet-oriented `PacketTransport` boundary and packet policy; `core/v4/packetstream` is the current experimental framed-TLS/TCP adapter. This boundary is not itself a selected or production transport. See [ADR 0001](adr/0001-data-plane-transport-boundary.md).
+- `core/v4/compat` records exact device profiles, merges attributed router-identity observations, and gates setup-review eligibility on evidence. It does not yet discover devices on a network or provision them. See [router discovery](ROUTER_DISCOVERY.md).
 - `core/v4/rendezvous` and `core/cmd/aegis-v4-relay`: bounded, mutual-TLS pairing and opaque byte forwarding.
 - `core/v4/identity` and `core/cmd/aegis-v4-control`: experimental single-operator enrollment and signed device status.
 - `core/v4/linuxhome`, `linuxgateway`, and `linuxhotspot`: Linux rule planning/runtime helpers with incomplete lifecycle integration.

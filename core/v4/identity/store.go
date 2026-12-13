@@ -15,6 +15,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"math/big"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sync"
@@ -31,15 +32,37 @@ type Enrollment struct {
 type Device struct {
 	ID          string    `json:"id"`
 	Role        string    `json:"role"`
+	OwnerID     string    `json:"owner_id,omitempty"`
 	PublicKey   string    `json:"public_key"`
+	SPKISHA256  string    `json:"spki_sha256,omitempty"`
 	Certificate string    `json:"certificate_pem"`
 	Created     time.Time `json:"created"`
 	Revoked     bool      `json:"revoked"`
+}
+type Pairing struct {
+	ID            string    `json:"id"`
+	OwnerID       string    `json:"owner_id,omitempty"`
+	RouterID      string    `json:"router_id"`
+	ClientID      string    `json:"client_id"`
+	AllocatedCIDR string    `json:"allocated_cidr"`
+	RelayEndpoint string    `json:"relay_endpoint,omitempty"`
+	Created       time.Time `json:"created"`
+	Revoked       bool      `json:"revoked"`
+}
+type AuditEvent struct {
+	Timestamp time.Time `json:"timestamp"`
+	Event     string    `json:"event"`
+	Actor     string    `json:"actor"`
+	TargetID  string    `json:"target_id,omitempty"`
+	Outcome   string    `json:"outcome"`
+	Detail    string    `json:"detail,omitempty"`
 }
 type state struct {
 	Version     int          `json:"version"`
 	Enrollments []Enrollment `json:"enrollments"`
 	Devices     []Device     `json:"devices"`
+	Pairings    []Pairing    `json:"pairings,omitempty"`
+	Audit       []AuditEvent `json:"audit,omitempty"`
 }
 type Store struct {
 	mu       sync.Mutex
@@ -127,7 +150,20 @@ func persist(path string, v state) error {
 	return syncDirectory(dir)
 }
 func clone(s state) state {
-	return state{Version: s.Version, Enrollments: append([]Enrollment(nil), s.Enrollments...), Devices: append([]Device(nil), s.Devices...)}
+	return state{
+		Version:     s.Version,
+		Enrollments: append([]Enrollment(nil), s.Enrollments...),
+		Devices:     append([]Device(nil), s.Devices...),
+		Pairings:    append([]Pairing(nil), s.Pairings...),
+		Audit:       append([]AuditEvent(nil), s.Audit...),
+	}
+}
+func appendAudit(events []AuditEvent, ev AuditEvent) []AuditEvent {
+	events = append(events, ev)
+	if len(events) > 500 {
+		events = append([]AuditEvent(nil), events[len(events)-500:]...)
+	}
+	return events
 }
 func (s *Store) IssueEnrollment(role string, ttl time.Duration) (string, error) {
 	if (role != "router" && role != "client") || ttl < time.Minute || ttl > 15*time.Minute {
@@ -232,9 +268,22 @@ func (s *Store) Enroll(token string, pub ed25519.PublicKey, signature []byte) (D
 	if e != nil {
 		return Device{}, e
 	}
-	d := Device{ID: id, Role: role, PublicKey: base64.RawStdEncoding.EncodeToString(pub), Certificate: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), Created: now}
+	parsedCert, e := x509.ParseCertificate(der)
+	if e != nil {
+		return Device{}, e
+	}
+	spkiHash := sha256.Sum256(parsedCert.RawSubjectPublicKeyInfo)
+	d := Device{
+		ID:          id,
+		Role:        role,
+		PublicKey:   base64.RawStdEncoding.EncodeToString(pub),
+		SPKISHA256:  hex.EncodeToString(spkiHash[:]),
+		Certificate: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
+		Created:     now,
+	}
 	next.Enrollments = append(next.Enrollments[:idx], next.Enrollments[idx+1:]...)
 	next.Devices = append(next.Devices, d)
+	next.Audit = appendAudit(next.Audit, AuditEvent{Timestamp: now, Event: "device_enrolled", Actor: "enrollment_token", TargetID: id, Outcome: "ok", Detail: "role=" + role})
 	if e = persist(s.path, next); e != nil {
 		s.poisoned = true
 		return Device{}, e
@@ -257,6 +306,7 @@ func (s *Store) Revoke(id string) error {
 	for i, d := range next.Devices {
 		if d.ID == id {
 			next.Devices[i].Revoked = true
+			next.Audit = appendAudit(next.Audit, AuditEvent{Timestamp: time.Now().UTC(), Event: "device_revoked", Actor: "admin", TargetID: id, Outcome: "ok"})
 			if e := persist(s.path, next); e != nil {
 				s.poisoned = true
 				return e
@@ -266,4 +316,99 @@ func (s *Store) Revoke(id string) error {
 		}
 	}
 	return errors.New("device not found")
+}
+
+// CreatePairing binds an active client device to an active home router with an
+// explicit canonical source allocation CIDR.
+func (s *Store) CreatePairing(ownerID, routerID, clientID, allocatedCIDR, relayEndpoint string) (Pairing, error) {
+	prefix, err := netip.ParsePrefix(allocatedCIDR)
+	if err != nil || prefix != prefix.Masked() {
+		return Pairing{}, errors.New("allocated_cidr must be a canonical CIDR prefix")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.poisoned {
+		return Pairing{}, errors.New("identity state requires operator recovery")
+	}
+	var routerFound, clientFound bool
+	for _, d := range s.data.Devices {
+		if d.ID == routerID && d.Role == "router" && !d.Revoked {
+			routerFound = true
+		}
+		if d.ID == clientID && d.Role == "client" && !d.Revoked {
+			clientFound = true
+		}
+	}
+	if !routerFound || !clientFound {
+		return Pairing{}, errors.New("active router and active client devices are required")
+	}
+	for _, p := range s.data.Pairings {
+		if !p.Revoked && p.RouterID == routerID && p.AllocatedCIDR == prefix.String() {
+			return Pairing{}, errors.New("allocated_cidr already assigned on this router")
+		}
+	}
+	rawID, err := random(16)
+	if err != nil {
+		return Pairing{}, err
+	}
+	now := time.Now().UTC()
+	p := Pairing{
+		ID:            hex.EncodeToString(rawID),
+		OwnerID:       ownerID,
+		RouterID:      routerID,
+		ClientID:      clientID,
+		AllocatedCIDR: prefix.String(),
+		RelayEndpoint: relayEndpoint,
+		Created:       now,
+	}
+	next := clone(s.data)
+	next.Pairings = append(next.Pairings, p)
+	next.Audit = appendAudit(next.Audit, AuditEvent{
+		Timestamp: now,
+		Event:     "pairing_created",
+		Actor:     "admin",
+		TargetID:  p.ID,
+		Outcome:   "ok",
+		Detail:    "router=" + routerID + " client=" + clientID + " cidr=" + p.AllocatedCIDR,
+	})
+	if err = persist(s.path, next); err != nil {
+		s.poisoned = true
+		return Pairing{}, err
+	}
+	s.data = next
+	return p, nil
+}
+
+func (s *Store) ListPairings() []Pairing {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Pairing(nil), s.data.Pairings...)
+}
+
+func (s *Store) RevokePairing(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.poisoned {
+		return errors.New("identity state requires operator recovery")
+	}
+	next := clone(s.data)
+	for i, p := range next.Pairings {
+		if p.ID == id {
+			next.Pairings[i].Revoked = true
+			next.Audit = appendAudit(next.Audit, AuditEvent{Timestamp: time.Now().UTC(), Event: "pairing_revoked", Actor: "admin", TargetID: id, Outcome: "ok"})
+			if err := persist(s.path, next); err != nil {
+				s.poisoned = true
+				return err
+			}
+			s.data = next
+			return nil
+		}
+	}
+	return errors.New("pairing not found")
+}
+
+func (s *Store) ListAudit() []AuditEvent {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]AuditEvent(nil), s.data.Audit...)
 }

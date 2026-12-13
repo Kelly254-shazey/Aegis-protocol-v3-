@@ -1,4 +1,59 @@
 {
   "version": 1,
-  "devices": []
+  "devices": [
+    {
+      "manufacturer": "OpenWrt",
+      "family": "x86-64 VM",
+      "model": "qemu-standard-pc-q35-ich9-2009",
+      "revision": "x86/64",
+      "firmware": "OpenWrt 25.12.6",
+      "region": "global",
+      "isp_customization": "none",
+      "architecture": "x86_64",
+      "ram_bytes": 536870912,
+      "flash_bytes": 134217728,
+      "package_support": "apk",
+      "container_support": "none",
+      "install_method": "openwrt-apk-staging-unverified",
+      "network_privileges": "root-procd-netifd-fw4",
+      "recovery": "VM snapshot rollback and serial console /etc/aegis-backups restore",
+      "instructions": "Candidate virtual lab profile only; requires lab-test and signed package verification before enabling setup.",
+      "evidence": [
+        {
+          "level": 1,
+          "source": "docs/PRODUCTION_TEST_MATRIX.md",
+          "kind": "primary-documentation",
+          "date": "2026-12-08",
+          "notes": "Proposed OpenWrt 25.12.6 x86-64 virtual qualification target; package install, fw4, and egress remain unverified."
+        }
+      ]
+    },
+    {
+      "manufacturer": "BananaPi",
+      "family": "BPi-R4",
+      "model": "bananapi,bpi-r4",
+      "revision": "mediatek/filogic",
+      "firmware": "OpenWrt 25.12.6",
+      "region": "global",
+      "isp_customization": "none",
+      "architecture": "aarch64",
+      "ram_bytes": 4294967296,
+      "flash_bytes": 134217728,
+      "package_support": "apk",
+      "container_support": "none",
+      "install_method": "openwrt-apk-staging-unverified",
+      "network_privileges": "root-procd-netifd-fw4",
+      "recovery": "UART serial console, SD/eMMC/SPI-NAND boot switch, and /etc/aegis-backups restore",
+      "instructions": "Candidate hardware profile only; not installable or supported until lab-test and hardware-test evidence are recorded.",
+      "evidence": [
+        {
+          "level": 1,
+          "source": "https://downloads.openwrt.org/releases/25.12.6/targets/mediatek/filogic/",
+          "kind": "primary-documentation",
+          "date": "2026-12-08",
+          "notes": "Candidate mediatek/filogic hardware target documented in PRODUCTION_TEST_MATRIX.md; hardware installation and egress remain unverified."
+        }
+      ]
+    }
+  ]
 }

@@ -14,6 +14,7 @@ namespace Aegis.Gateway
     public sealed class WindowsHotspotController
     {
         private readonly SemaphoreSlim gate = new SemaphoreSlim(1, 1);
+        private readonly HashSet<string> blockedMacs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private NetworkOperatorTetheringManager active;
 
         public IReadOnlyList<string> AvailableProfiles()
@@ -71,6 +72,36 @@ namespace Aegis.Gateway
             {
                 if (active == null) return Array.Empty<string>();
                 return active.GetTetheringClients().Select(c => c.MacAddress).ToArray();
+            }
+            finally { gate.Release(); }
+        }
+
+        public async Task BlockClientAsync(string macAddress)
+        {
+            if (String.IsNullOrWhiteSpace(macAddress)) throw new ArgumentException("MAC address required.");
+            await gate.WaitAsync();
+            try { blockedMacs.Add(macAddress.Trim()); }
+            finally { gate.Release(); }
+        }
+
+        public async Task UnblockClientAsync(string macAddress)
+        {
+            if (String.IsNullOrWhiteSpace(macAddress)) return;
+            await gate.WaitAsync();
+            try { blockedMacs.Remove(macAddress.Trim()); }
+            finally { gate.Release(); }
+        }
+
+        public async Task<IReadOnlyList<string>> GetAllowedClientsAsync()
+        {
+            await gate.WaitAsync();
+            try
+            {
+                if (active == null) return Array.Empty<string>();
+                return active.GetTetheringClients()
+                    .Select(c => c.MacAddress)
+                    .Where(mac => !blockedMacs.Contains(mac))
+                    .ToArray();
             }
             finally { gate.Release(); }
         }

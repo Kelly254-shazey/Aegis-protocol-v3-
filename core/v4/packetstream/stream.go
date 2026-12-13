@@ -22,6 +22,15 @@ type Stream struct {
 }
 
 func New(rw io.ReadWriter) *Stream { return &Stream{rw: rw} }
+
+// Close closes the underlying reader/writer when it also implements io.Closer.
+func (s *Stream) Close() error {
+	if c, ok := s.rw.(io.Closer); ok {
+		return c.Close()
+	}
+	return nil
+}
+
 func (s *Stream) ReadPacket() ([]byte, error) {
 	var h [2]byte
 	if _, err := io.ReadFull(s.rw, h[:]); err != nil {

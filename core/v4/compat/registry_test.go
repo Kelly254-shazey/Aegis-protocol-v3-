@@ -1,6 +1,11 @@
 package compat
 
-import "testing"
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestAssessment(t *testing.T) {
 	d := Device{Manufacturer: "example", Model: "example", Revision: "1", Firmware: "1", Region: "KE", ISPCustomization: "none"}
@@ -16,5 +21,27 @@ func TestAssessment(t *testing.T) {
 	r.Devices[0] = d
 	if r.Validate() == nil {
 		t.Fatal("accepted lab test as hardware")
+	}
+}
+
+func TestRepositoryRegistryIsValidAndHonest(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "compatibility", "registry.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r Registry
+	if err := json.Unmarshal(raw, &r); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Devices) == 0 {
+		t.Fatal("expected candidate profiles in repository registry")
+	}
+	for _, dev := range r.Devices {
+		if dev.Assessment() >= Installable {
+			t.Fatalf("unverified candidate profile %+v should not claim Installable+", dev.Key())
+		}
 	}
 }

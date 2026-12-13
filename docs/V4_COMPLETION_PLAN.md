@@ -6,15 +6,16 @@ Complete the v4 upgrade of the existing v3 implementation without replacing or d
 
 ## Completion order
 
-1. Complete and harden the OpenWrt router service and package lifecycle.
-2. Complete the Linux home/portable-gateway runtime and network recovery.
-3. Complete the Windows portable-gateway implementation and fail-closed policy.
-4. Harden and complete Android enrollment, lifecycle, roaming, and revocation behavior.
-5. Implement or explicitly exclude iOS portable gateway sharing based on Apple capability evidence.
-6. Harden identity, enrollment, revocation, update distribution, key rotation, and release infrastructure.
-7. Replace or supplement the provisional TCP transport after direct/relay and QUIC/MASQUE evidence gates.
-8. Complete the 17 research and architecture deliverables.
-9. Run real-device, multi-device, CGNAT, mobility, leak, performance, and independent security acceptance tests.
+The order below is dependency-driven: do not expand platform implementation around a data-plane assumption that has not passed a design gate. Unit and integration checks are added with each code change; the final product acceptance campaign remains a distinct later release gate.
+
+1. **Architecture and protocol gate:** complete the standards/OS research and threat model; evaluate direct and relay topology; produce the transport spike evidence in [ADR 0001](adr/0001-data-plane-transport-boundary.md); accept or reject a protocol before committing to cross-platform production integration. The TLS/TCP bridge remains an experimental development adapter.
+2. **Identity/control-plane design:** define multi-tenant account/device ownership, enrollment, authentication, authorization, session allocation, revocation, relay assignment, rate limits, audit/privacy, and recovery contracts. Replace the single-operator prototype only after those contracts are reviewed.
+3. **Reference router path:** the platform discovers and assesses routers for users; the engineering team selects an exact OpenWrt model/revision/firmware as the first lab profile and implements package build/signature, owner-authorized install, agent lifecycle, firewall/fw4/netifd integration, and rollback/recovery for that profile. Keep unsupported or ambiguous profiles fail-closed. See [router discovery](ROUTER_DISCOVERY.md).
+4. **Reference remote client:** complete one client platform against the accepted transport and control contracts, including lifecycle, keys, roaming, revocation, IPv4/IPv6 policy, DNS, and a verified home-egress state. Do not infer support on other operating systems.
+5. **Reference portable gateway:** complete one host platform's hotspot, DHCP/DNS, routing/NAT, downstream isolation/client management, upstream pinning, recovery and fail-closed behavior. Prove ordinary downstream clients use the home egress.
+6. **Expand and qualify platforms:** implement Windows, Android, iOS, macOS and Linux as supported by OS APIs and entitlements; explicitly exclude paths that cannot be implemented safely. Extend exact router support profiles only with hardware evidence.
+7. **Production identity, updates, operations:** implement durable lifecycle and rate controls, key rotation/revocation, secure signed artifact distribution and atomic rollback; add observability, backups, deployment, SLOs, incident response and progressive release controls.
+8. **Productize and certify:** complete UX/admin functions, API contracts, accessibility, performance, soak, chaos, fuzzing, independent security review, real-device/network acceptance, and release approval evidence. Unsupported hardware/platform combinations remain clearly marked unsupported.
 
 ## P0 router gate
 

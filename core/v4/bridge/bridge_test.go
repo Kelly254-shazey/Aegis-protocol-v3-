@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/binary"
+	"io"
 	"math/big"
 	"net"
 	"net/netip"
@@ -44,6 +45,38 @@ func (d *fakeDevice) Write(p []byte) (int, error) {
 	}
 }
 func (d *fakeDevice) Close() error { d.once.Do(func() { close(d.closed) }); return nil }
+
+type immediateEOFTransport struct {
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (t *immediateEOFTransport) ReadPacket() ([]byte, error) { return nil, io.EOF }
+func (t *immediateEOFTransport) WritePacket([]byte) error    { return nil }
+func (t *immediateEOFTransport) Close() error {
+	t.once.Do(func() { close(t.closed) })
+	return nil
+}
+
+func TestRunTransportOwnsPacketTransportAndDevice(t *testing.T) {
+	transport := &immediateEOFTransport{closed: make(chan struct{})}
+	device := newDevice()
+	policy := homepolicy.Policy{AllowedSources: []netip.Prefix{netip.MustParsePrefix("10.77.0.0/24")}}
+	if err := RunTransport(transport, device, policy, Client); err == nil {
+		t.Fatal("expected read error")
+	}
+	select {
+	case <-transport.closed:
+	default:
+		t.Fatal("transport was not closed")
+	}
+	select {
+	case <-device.closed:
+	default:
+		t.Fatal("device was not closed")
+	}
+}
+
 func packet(src, dst string) []byte {
 	b := make([]byte, 20)
 	b[0] = 0x45

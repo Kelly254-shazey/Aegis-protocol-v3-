@@ -74,3 +74,60 @@ Coverage is statement execution, not proof of feature completeness. Linux-only c
 ## Verdict
 
 **Overall: FAIL — NOT PRODUCTION READY.** Go tests, vet, native build, Android API 36 compile/JVM tests, and debug APK assembly pass. Race-detector evidence is unavailable locally, Go engine/update/CLI paths remain incompletely covered, and no Android device, router, hotspot, Wintun route, relay-CGNAT, or public egress path has been qualified. The workflow in `.github/workflows/ci.yml` has not yet run on GitHub Actions.
+
+---
+
+# Addendum - 2026-12-13 verification campaign
+
+**Scope:** Full in-workspace Go verification, fuzz targets, coverage uplift, and a unified simulated end-to-end acceptance suite. No hardware, external network, or live service was attached.
+
+## Commands and results
+
+| Step | Status | Evidence |
+|---|---|---|
+| `go build ./...` | PASS | Exit 0 from `core`. |
+| `go vet ./...` | PASS | Exit 0 from `core`. |
+| `go test -count=1 ./...` | PASS | All packages passed, including the new `core/v4/acceptance`. |
+| Cross-build `linux/arm64` | PASS | `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build ./...` exit 0. |
+| Cross-build `linux/amd64` | PASS | `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./...` exit 0. |
+| Cross-build `windows/amd64` | PASS | `CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./...` exit 0. |
+| Fuzz targets | PASS | `FuzzAdmit`, `FuzzReadPacket`, and new `v4/compat`, `v4/identity`, `v4/rendezvous`, `v4/updateverify` targets each ran 8s with no panics. |
+| Simulated E2E acceptance | PASS | `TestV4SimulatedEndToEndAcceptance` passed 3 consecutive `-count=3` runs on loopback. |
+| `go test -race` | NOT RUN | `CGO_ENABLED=0` and no C compiler on this host. |
+| Android Gradle tasks | NOT RUN (this session) | Android SDK/tooling not re-invoked; previous compile/JVM evidence is unchanged. |
+| Live router / CGNAT / mobile / hotspot / public egress | NOT TESTED | No devices or external network attached. |
+| k6 load, 24-72h soak, independent security audit | NOT TESTED | No load tooling, soak window, or auditor. |
+
+## Simulated acceptance coverage (`core/v4/acceptance`)
+
+- Onboarding state machine through exact-registry compatibility review and owner authorization.
+- Three client enrollments and pairings; duplicate router/CIDR allocation rejected; revocation persisted; an unrelated revoked client does not disturb active pairs.
+- Signed provisioning of a simulated OpenWrt target; durable-sequence downgrade rejected at `manifest-verify` with no install.
+- Three-pair opaque relay isolation with per-pair forward/return payloads.
+- Three-client QUIC datagram `routeragent.Hub`: per-client forwarding, spoofed source denied and counted, return traffic delivered only to the owning client.
+- RFC 9484 CONNECT-IP over HTTP/3: capsule handshake, permitted forward, denied-destination drop, return traffic.
+- Three-client portable gateway: fail-closed before upstream connection, client blocking, fail-closed on upstream loss, recovery, and HTTPS home-egress verification.
+- Telemetry: no active-session leak after teardown, forwarded packets counted, denied packets counted.
+
+These prove in-process code paths only. They do not prove OS routing, firewall, packet capture, throughput, or interoperability.
+
+## Updated Go statement coverage snapshot
+
+| Package group | Coverage |
+|---|---:|
+| root engine | 38.1% |
+| command packages | 17.9% / 54.0% / 27.7% / 22.0% / 27.5% / 21.7% / 75.6% / 81.8% |
+| crypto / fec / homepolicy | 74.2% / 71.2% / 90.7% |
+| telemetry / transport / tun | 100.0% / 85.9% / 3.7% |
+| v4 acceptance | [no statements] |
+| v4 adminui / bridge / compat | 86.7% / 76.1% / 66.6% |
+| v4 gateway / identity / masque | 64.2% / 73.0% / 71.6% |
+| v4 observability / onboarding / packetstream | 71.4% / 82.4% / 93.3% |
+| v4 provisioning / quictransport / rendezvous | 43.1% / 67.2% / 82.3% |
+| v4 routeragent / statusclient / updateverify | 80.2% / 100.0% / 83.3% |
+
+Coverage is statement execution, not proof of feature completeness or correctness.
+
+## Updated verdict
+
+**Overall: FAIL - NOT PRODUCTION READY.** Build, vet, full Go tests, cross-builds, fuzz smoke, and simulated acceptance pass in this workspace. Race-detector evidence remains unavailable locally, and no physical router, Windows/Android/iOS device, Wintun route, hotspot, CGNAT, relay, or public-egress path has been qualified. `go test -race`, k6 load, soak, independent security review, and the remote CI workflow remain outstanding.

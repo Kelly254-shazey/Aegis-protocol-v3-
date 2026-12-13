@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -61,7 +62,7 @@ func run() error {
 	}
 	u.Path = "/v4/enroll"
 	info, e := os.Stat(*dir)
-	if e != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+	if e != nil || !info.IsDir() || (runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0) {
 		return errors.New("output directory must exist and be private")
 	}
 	raw, e := os.ReadFile(*tokenFile)
@@ -105,7 +106,7 @@ func run() error {
 		return e
 	}
 	sig := ed25519.Sign(key, append([]byte("aegis-v4-enrollment-v1\x00"), []byte(token)...))
-	body, e := json.Marshal(map[string]string{"token": token, "public_key": base64.RawStdEncoding.EncodeToString(pub), "signature": base64.RawStdEncoding.EncodeToString(sig)})
+	body, e := json.Marshal(map[string]string{"token": token, "public_key": base64.RawURLEncoding.EncodeToString(pub), "signature": base64.RawURLEncoding.EncodeToString(sig)})
 	if e != nil {
 		return e
 	}

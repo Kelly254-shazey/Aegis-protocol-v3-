@@ -1,6 +1,8 @@
 package identity
 
 import (
+	"aegis-core/v4/compat"
+	"aegis-core/v4/observability"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -16,17 +18,38 @@ import (
 	"time"
 )
 
+type APIOptions struct {
+	Metrics     *observability.Metrics
+	Registry    *compat.Registry
+	RateLimiter *RateLimiter
+}
+
 type API struct {
-	store     *Store
-	adminHash [32]byte
+	store       *Store
+	adminHash   [32]byte
+	metrics     *observability.Metrics
+	registry    *compat.Registry
+	rateLimiter *RateLimiter
 }
 
 func NewAPI(s *Store, adminToken string) (http.Handler, error) {
+	return NewAPIWithOptions(s, adminToken, APIOptions{
+		RateLimiter: NewRateLimiter(50, 100),
+	})
+}
+
+func NewAPIWithOptions(s *Store, adminToken string, opts APIOptions) (http.Handler, error) {
 	b, e := base64.RawURLEncoding.DecodeString(adminToken)
 	if s == nil || e != nil || len(b) != 32 {
 		return nil, errors.New("admin token must be base64url of 32 random bytes")
 	}
-	return &API{store: s, adminHash: sha256.Sum256([]byte(adminToken))}, nil
+	return &API{
+		store:       s,
+		adminHash:   sha256.Sum256([]byte(adminToken)),
+		metrics:     opts.Metrics,
+		registry:    opts.Registry,
+		rateLimiter: opts.RateLimiter,
+	}, nil
 }
 func readJSON(w http.ResponseWriter, r *http.Request, v any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
@@ -57,6 +80,49 @@ func (a *API) admin(r *http.Request) bool {
 }
 func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	if a.metrics != nil {
+		a.metrics.APIRequestsTotal.Add(1)
+	}
+	if a.rateLimiter != nil && !a.rateLimiter.Allow(clientKey(r), time.Now()) {
+		if a.metrics != nil {
+			a.metrics.APIRateLimitedTotal.Add(1)
+		}
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
+		return
+	}
+	if r.URL.Path == "/v4/health" && r.Method == http.MethodGet {
+		devices := a.store.List()
+		pairings := a.store.ListPairings()
+		activePairings := 0
+		for _, p := range pairings {
+			if !p.Revoked {
+				activePairings++
+			}
+		}
+		respond(w, 200, map[string]any{
+			"status":          "ok",
+			"devices":         len(devices),
+			"active_pairings": activePairings,
+		})
+		return
+	}
+	if r.URL.Path == "/v4/compatibility" && r.Method == http.MethodGet {
+		if a.registry == nil {
+			respond(w, 200, compat.Registry{Version: 1, Devices: []compat.Device{}})
+			return
+		}
+		respond(w, 200, a.registry)
+		return
+	}
+	if a.metrics != nil && (r.URL.Path == "/metrics" || r.URL.Path == "/v4/metrics") {
+		if r.URL.Path == "/metrics" {
+			a.metrics.PrometheusHandler().ServeHTTP(w, r)
+		} else {
+			a.metrics.JSONHandler().ServeHTTP(w, r)
+		}
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, "/v4/device-status/") && r.Method == http.MethodGet {
 		id := strings.TrimPrefix(r.URL.Path, "/v4/device-status/")
 		b, e := hex.DecodeString(id)
@@ -146,7 +212,44 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "not found or state error", 404)
 			return
 		}
+		if a.metrics != nil {
+			a.metrics.RecordEvent("", "identity", "device_revoked", id)
+		}
 		respond(w, 200, map[string]string{"status": "revoked-in-registry", "warning": "only status-enabled data paths enforce this; active sessions recheck periodically"})
+	case r.URL.Path == "/v4/pairings" && r.Method == http.MethodGet:
+		respond(w, 200, a.store.ListPairings())
+	case r.URL.Path == "/v4/pairings" && r.Method == http.MethodPost:
+		var q struct {
+			OwnerID       string `json:"owner_id"`
+			RouterID      string `json:"router_id"`
+			ClientID      string `json:"client_id"`
+			AllocatedCIDR string `json:"allocated_cidr"`
+			RelayEndpoint string `json:"relay_endpoint"`
+		}
+		if readJSON(w, r, &q) != nil {
+			http.Error(w, "bad request", 400)
+			return
+		}
+		p, e := a.store.CreatePairing(q.OwnerID, q.RouterID, q.ClientID, q.AllocatedCIDR, q.RelayEndpoint)
+		if e != nil {
+			http.Error(w, e.Error(), 400)
+			return
+		}
+		respond(w, 201, p)
+	case strings.HasPrefix(r.URL.Path, "/v4/pairings/") && strings.HasSuffix(r.URL.Path, "/revoke") && r.Method == http.MethodPost:
+		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v4/pairings/"), "/revoke")
+		b, e := hex.DecodeString(id)
+		if e != nil || len(b) != 16 {
+			http.Error(w, "bad pairing id", 400)
+			return
+		}
+		if e = a.store.RevokePairing(id); e != nil {
+			http.Error(w, "not found or state error", 404)
+			return
+		}
+		respond(w, 200, map[string]string{"status": "pairing-revoked"})
+	case r.URL.Path == "/v4/audit" && r.Method == http.MethodGet:
+		respond(w, 200, a.store.ListAudit())
 	default:
 		http.NotFound(w, r)
 	}

@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aegis v4 — Home Mobility &amp; Operations Console</title>
+  <style>
+    :root {
+      --bg: #f6f8fa;
+      --surface: #ffffff;
+      --ink: #111827;
+      --muted: #4b5563;
+      --border: #d1d5db;
+      --accent: #0f4c81;
+      --accent-ink: #ffffff;
+      --danger: #991b1b;
+      --ok: #065f46;
+      --warn: #92400e;
+      --focus: #1d4ed8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+    }
+    .skip-link {
+      position: absolute;
+      left: -9999px;
+      top: 0;
+      background: var(--accent);
+      color: var(--accent-ink);
+      padding: 0.75rem 1rem;
+      z-index: 100;
+    }
+    .skip-link:focus { left: 0.5rem; top: 0.5rem; }
+    :focus-visible {
+      outline: 3px solid var(--focus);
+      outline-offset: 2px;
+    }
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 1rem 1.5rem;
+    }
+    .header-inner {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+    nav ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+    nav a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 0.25rem 0.75rem;
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 600;
+      border: 1px solid transparent;
+      border-radius: 6px;
+    }
+    nav a:hover { border-color: var(--border); background: var(--bg); }
+    main {
+      max-width: 1200px;
+      margin: 1.5rem auto;
+      padding: 0 1.5rem 2rem;
+      display: grid;
+      gap: 1.25rem;
+    }
+    section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.25rem;
+    }
+    h1 { font-size: 1.35rem; margin: 0; }
+    h2 { font-size: 1.1rem; margin: 0 0 0.75rem; }
+    .banner {
+      border-left: 4px solid var(--warn);
+      background: #fffbeb;
+      padding: 0.75rem 1rem;
+      border-radius: 4px;
+      font-size: 0.95rem;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 0.75rem;
+    }
+    .stat {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.75rem;
+      background: var(--bg);
+    }
+    .stat-label { font-size: 0.85rem; color: var(--muted); }
+    .stat-value { font-size: 1.4rem; font-weight: 700; margin-top: 0.25rem; }
+    .form-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      align-items: flex-end;
+      margin-bottom: 0.75rem;
+    }
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+    input, select {
+      min-height: 44px;
+      padding: 0.5rem 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.95rem;
+      background: var(--surface);
+      color: var(--ink);
+    }
+    button {
+      min-height: 44px;
+      padding: 0.5rem 1rem;
+      border: 1px solid var(--accent);
+      border-radius: 6px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: var(--surface);
+      color: var(--accent);
+    }
+    button.danger {
+      background: var(--danger);
+      border-color: var(--danger);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.6rem 0.5rem;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { color: var(--muted); font-weight: 600; }
+    .table-wrap { overflow-x: auto; }
+    .badge {
+      display: inline-block;
+      padding: 0.15rem 0.5rem;
+      border-radius: 4px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+    }
+    .badge-ok { color: var(--ok); border-color: #a7f3d0; background: #ecfdf5; }
+    .badge-warn { color: var(--warn); border-color: #fde68a; background: #fffbeb; }
+    .badge-danger { color: var(--danger); border-color: #fecaca; background: #fef2f2; }
+    .sr-status { margin-top: 0.5rem; font-size: 0.9rem; color: var(--muted); }
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <header>
+    <div class="header-inner">
+      <div>
+        <h1>Aegis v4 Operations &amp; Onboarding Console</h1>
+        <div class="stat-label">Control plane separated from data plane — status reflects verified API state only</div>
+      </div>
+      <nav aria-label="Console sections">
+        <ul>
+          <li><a href="#overview">Overview</a></li>
+          <li><a href="#onboarding">Onboarding</a></li>
+          <li><a href="#devices">Routers &amp; Devices</a></li>
+          <li><a href="#pairings">Pairings &amp; Gateway</a></li>
+          <li><a href="#compatibility">Compatibility</a></li>
+          <li><a href="#audit">Audit &amp; Security</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <div class="banner" role="note">
+      <strong>Release Evidence Notice:</strong> Experimental control surface. Compatibility entries without <code>hardware-test</code> evidence remain unverified and blocked from automated installation. Never report a tunnel or hotspot as home-egress verified without explicit egress verification.
+    </div>
+
+    <section id="auth" aria-labelledby="auth-heading">
+      <h2 id="auth-heading">Operator Authentication</h2>
+      <div class="form-row">
+        <label for="admin-token">
+          Administrator Bearer Token (held in memory only)
+          <input id="admin-token" type="password" autocomplete="off" placeholder="Paste base64url admin token">
+        </label>
+        <button id="refresh-btn" type="button">Load Control State</button>
+      </div>
+      <div id="live-status" class="sr-status" role="status" aria-live="polite">Ready. Public health and compatibility endpoints can load without a token.</div>
+    </section>
+
+    <section id="overview" aria-labelledby="overview-heading">
+      <h2 id="overview-heading">Service Health &amp; Telemetry</h2>
+      <div class="grid">
+        <div class="stat"><div class="stat-label">Control Status</div><div class="stat-value" id="m-health">—</div></div>
+        <div class="stat"><div class="stat-label">Active Sessions</div><div class="stat-value" id="m-sessions">0</div></div>
+        <div class="stat"><div class="stat-label">Direct / Relayed</div><div class="stat-value" id="m-paths">0 / 0</div></div>
+        <div class="stat"><div class="stat-label">Hotspot Clients</div><div class="stat-value" id="m-hotspot">0</div></div>
+        <div class="stat"><div class="stat-label">Packets Forwarded / Denied</div><div class="stat-value" id="m-packets">0 / 0</div></div>
+        <div class="stat"><div class="stat-label">API Requests / Rate Limited</div><div class="stat-value" id="m-api">0 / 0</div></div>
+      </div>
+    </section>
+
+    <section id="onboarding" aria-labelledby="onboarding-heading">
+      <h2 id="onboarding-heading">Guided Device &amp; Router Enrollment</h2>
+      <p>Enrollment issues a short-lived one-time token. Devices generate their own Ed25519 keys locally and prove possession before receiving a CA-signed certificate.</p>
+      <div class="form-row">
+        <label for="enroll-role">
+          Target Role
+          <select id="enroll-role">
+            <option value="router">Home Router Agent (router)</option>
+            <option value="client">Owner Device (client)</option>
+          </select>
+        </label>
+        <button id="issue-token-btn" type="button">Issue One-Time Enrollment Token</button>
+      </div>
+      <div id="issued-token-out" class="sr-status" aria-live="polite"></div>
+    </section>
+
+    <section id="devices" aria-labelledby="devices-heading">
+      <h2 id="devices-heading">Registered Routers &amp; Owner Devices</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">ID</th>
+              <th scope="col">Role</th>
+              <th scope="col">SPKI SHA-256</th>
+              <th scope="col">Status</th>
+              <th scope="col">Action</th>
+            </tr>
+          </thead>
+          <tbody id="devices-body">
+            <tr><td colspan="5">Authenticate and click Load Control State to view devices.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="pairings" aria-labelledby="pairings-heading">
+      <h2 id="pairings-heading">Router-to-Client Pairings &amp; Portable Gateway Allocations</h2>
+      <div class="form-row">
+        <label for="pair-router">Router ID<input id="pair-router" type="text" placeholder="32-char hex router ID"></label>
+        <label for="pair-client">Client ID<input id="pair-client" type="text" placeholder="32-char hex client ID"></label>
+        <label for="pair-cidr">Allocated CIDR<input id="pair-cidr" type="text" value="10.77.0.2/32"></label>
+        <label for="pair-relay">Relay (optional)<input id="pair-relay" type="text" placeholder="relay.example:443"></label>
+        <button id="create-pairing-btn" type="button">Authorize Pairing</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Pairing ID</th>
+              <th scope="col">Router</th>
+              <th scope="col">Client</th>
+              <th scope="col">CIDR</th>
+              <th scope="col">Status</th>
+              <th scope="col">Action</th>
+            </tr>
+          </thead>
+          <tbody id="pairings-body">
+            <tr><td colspan="6">No pairings loaded.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="compatibility" aria-labelledby="compat-heading">
+      <h2 id="compat-heading">Exact-Profile Compatibility Registry</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Manufacturer / Model</th>
+              <th scope="col">Revision / Firmware</th>
+              <th scope="col">Arch</th>
+              <th scope="col">Highest Evidence</th>
+              <th scope="col">Notes</th>
+            </tr>
+          </thead>
+          <tbody id="compat-body">
+            <tr><td colspan="5">Loading registry...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="audit" aria-labelledby="audit-heading">
+      <h2 id="audit-heading">Security &amp; Lifecycle Audit Log</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Timestamp</th>
+              <th scope="col">Event</th>
+              <th scope="col">Actor</th>
+              <th scope="col">Target</th>
+              <th scope="col">Outcome</th>
+              <th scope="col">Detail</th>
+            </tr>
+          </thead>
+          <tbody id="audit-body">
+            <tr><td colspan="6">Authenticate to view audit events.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const levelNames = ['Unknown', 'Discoverable (unverified install)', 'Installable', 'Runnable', 'NetworkingCapable', 'EndToEndValidated'];
+
+    function setStatus(msg) {
+      $('live-status').textContent = msg;
+    }
+
+    function authHeaders() {
+      const token = $('admin-token').value.trim();
+      return token ? { 'Authorization': 'Bearer ' + token } : {};
+    }
+
+    async function fetchJSON(url, opts = {}) {
+      const res = await fetch(url, opts);
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(res.status + ': ' + text.trim());
+      }
+      return res.json();
+    }
+
+    function clearAndAppendTextCell(row, text) {
+      const td = document.createElement('td');
+      td.textContent = text;
+      row.appendChild(td);
+      return td;
+    }
+
+    async function loadPublic() {
+      try {
+        const health = await fetchJSON('/v4/health');
+        $('m-health').textContent = health.status + ' (' + health.devices + ' dev)';
+      } catch (e) {
+        $('m-health').textContent = 'Unavailable';
+      }
+      try {
+        const m = await fetchJSON('/v4/metrics');
+        $('m-sessions').textContent = String(m.active_sessions);
+        $('m-paths').textContent = m.direct_connections + ' / ' + m.relayed_connections;
+        $('m-hotspot').textContent = String(m.hotspot_clients_active);
+        $('m-packets').textContent = m.packets_forwarded_total + ' / ' + m.packets_denied_total;
+        $('m-api').textContent = m.api_requests_total + ' / ' + m.api_rate_limited_total;
+      } catch (_) {}
+      try {
+        const reg = await fetchJSON('/v4/compatibility');
+        const tbody = $('compat-body');
+        tbody.innerHTML = '';
+        if (!reg.devices || reg.devices.length === 0) {
+          const tr = document.createElement('tr');
+          const td = document.createElement('td');
+          td.colSpan = 5;
+          td.textContent = 'Registry contains no device profiles.';
+          tr.appendChild(td);
+          tbody.appendChild(tr);
+        } else {
+          for (const d of reg.devices) {
+            const tr = document.createElement('tr');
+            clearAndAppendTextCell(tr, d.manufacturer + ' ' + d.model);
+            clearAndAppendTextCell(tr, d.revision + ' / ' + d.firmware);
+            clearAndAppendTextCell(tr, d.architecture || '—');
+            const maxLevel = (d.evidence || []).reduce((acc, ev) => Math.max(acc, ev.level || 0), 0);
+            const tdLvl = document.createElement('td');
+            const badge = document.createElement('span');
+            badge.className = maxLevel >= 5 ? 'badge badge-ok' : 'badge badge-warn';
+            badge.textContent = levelNames[maxLevel] || ('Level ' + maxLevel);
+            tdLvl.appendChild(badge);
+            tr.appendChild(tdLvl);
+            clearAndAppendTextCell(tr, d.instructions || '');
+            tbody.appendChild(tr);
+          }
+        }
+      } catch (e) {
+        setStatus('Failed loading compatibility registry: ' + e.message);
+      }
+    }
+
+    async function loadAdmin() {
+      const headers = authHeaders();
+      if (!headers.Authorization) {
+        await loadPublic();
+        setStatus('Public metrics and compatibility loaded. Enter admin token for device & audit controls.');
+        return;
+      }
+      await loadPublic();
+      try {
+        const devices = await fetchJSON('/v4/devices', { headers });
+        const dbody = $('devices-body');
+        dbody.innerHTML = '';
+        for (const d of devices) {
+          const tr = document.createElement('tr');
+          clearAndAppendTextCell(tr, d.id);
+          clearAndAppendTextCell(tr, d.role);
+          clearAndAppendTextCell(tr, d.spki_sha256 || '—');
+          const st = document.createElement('td');
+          const b = document.createElement('span');
+          b.className = d.revoked ? 'badge badge-danger' : 'badge badge-ok';
+          b.textContent = d.revoked ? 'Revoked' : 'Active';
+          st.appendChild(b);
+          tr.appendChild(st);
+          const act = document.createElement('td');
+          if (!d.revoked) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'danger';
+            btn.textContent = 'Revoke';
+            btn.addEventListener('click', async () => {
+              await fetchJSON('/v4/devices/' + encodeURIComponent(d.id) + '/revoke', { method: 'POST', headers, body: '{}' });
+              setStatus('Revoked device ' + d.id);
+              await loadAdmin();
+            });
+            act.appendChild(btn);
+          }
+          tr.appendChild(act);
+          dbody.appendChild(tr);
+        }
+
+        const pairings = await fetchJSON('/v4/pairings', { headers });
+        const pbody = $('pairings-body');
+        pbody.innerHTML = '';
+        for (const p of pairings) {
+          const tr = document.createElement('tr');
+          clearAndAppendTextCell(tr, p.id);
+          clearAndAppendTextCell(tr, p.router_id);
+          clearAndAppendTextCell(tr, p.client_id);
+          clearAndAppendTextCell(tr, p.allocated_cidr);
+          const st = document.createElement('td');
+          const b = document.createElement('span');
+          b.className = p.revoked ? 'badge badge-danger' : 'badge badge-ok';
+          b.textContent = p.revoked ? 'Revoked' : 'Active';
+          st.appendChild(b);
+          tr.appendChild(st);
+          const act = document.createElement('td');
+          if (!p.revoked) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'danger';
+            btn.textContent = 'Revoke';
+            btn.addEventListener('click', async () => {
+              await fetchJSON('/v4/pairings/' + encodeURIComponent(p.id) + '/revoke', { method: 'POST', headers, body: '{}' });
+              setStatus('Revoked pairing ' + p.id);
+              await loadAdmin();
+            });
+            act.appendChild(btn);
+          }
+          tr.appendChild(act);
+          pbody.appendChild(tr);
+        }
+
+        const audit = await fetchJSON('/v4/audit', { headers });
+        const abody = $('audit-body');
+        abody.innerHTML = '';
+        for (const ev of (audit || []).slice().reverse()) {
+          const tr = document.createElement('tr');
+          clearAndAppendTextCell(tr, ev.timestamp);
+          clearAndAppendTextCell(tr, ev.event);
+          clearAndAppendTextCell(tr, ev.actor);
+          clearAndAppendTextCell(tr, ev.target_id || '—');
+          clearAndAppendTextCell(tr, ev.outcome);
+          clearAndAppendTextCell(tr, ev.detail || '');
+          abody.appendChild(tr);
+        }
+        setStatus('Control state refreshed.');
+      } catch (e) {
+        setStatus('Admin request failed: ' + e.message);
+      }
+    }
+
+    $('refresh-btn').addEventListener('click', loadAdmin);
+    $('issue-token-btn').addEventListener('click', async () => {
+      try {
+        const res = await fetchJSON('/v4/enrollment', {
+          method: 'POST',
+          headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ role: $('enroll-role').value })
+        });
+        $('issued-token-out').textContent = 'One-time token (expires ' + res.expires_in + '): ' + res.token;
+      } catch (e) {
+        $('issued-token-out').textContent = 'Token issuance failed: ' + e.message;
+      }
+    });
+    $('create-pairing-btn').addEventListener('click', async () => {
+      try {
+        await fetchJSON('/v4/pairings', {
+          method: 'POST',
+          headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            router_id: $('pair-router').value.trim(),
+            client_id: $('pair-client').value.trim(),
+            allocated_cidr: $('pair-cidr').value.trim(),
+            relay_endpoint: $('pair-relay').value.trim()
+          })
+        });
+        setStatus('Pairing authorized.');
+        await loadAdmin();
+      } catch (e) {
+        setStatus('Pairing failed: ' + e.message);
+      }
+    });
+
+    loadPublic();
+  </script>
+</body>
+</html>
