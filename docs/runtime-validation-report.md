@@ -156,3 +156,36 @@ Beyond in-process tests, six real Windows amd64 binaries were built and run as s
 Observation: the harness generated Ed25519 TLS server certificates. Go clients and the Go enrollment binary negotiated them, but Windows `curl.exe`/Schannel rejected the handshake with "peer doesn't support any of the certificate's signature algorithms". This is a certificate-algorithm compatibility caveat for operator-issued certs (use a widely supported ECDSA/RSA cert for browser-facing endpoints), not a control-plane code defect.
 
 This run proves the host-runnable control plane, enrollment CLI, relay, update tools, and discovery work as real processes with no errors. It does **not** test packet forwarding through a real TUN/firewall, router installation/rollback, mobile/Windows VPN lifecycle, hotspot, CGNAT, or public egress. Overall verdict is unchanged: **NOT PRODUCTION READY** pending hardware, live-network, race, load, soak, and independent security evidence.
+
+# Addendum - 2026-12-13 router/phone hardening pass
+
+**Scope:** Defect fixes in the OpenWrt provisioning/lifecycle path, the Linux TUN, and the Android service lifecycle, followed by the full host-runnable suite. No router, phone, or live network was attached.
+
+## Defects fixed
+
+| Area | Defect | Fix |
+|---|---|---|
+| `v4/provisioning` | `ConfigureAndStartAgent` wrote an `aegis-v4.main.*` section that the init script never reads and omitted every identity/status/source/deny option, so a provisioned service could not start. | Rewrites the `aegis-v4.home.*` section the init consumes, including identity/status/SPKI/source/deny/relay options; validates all inputs before running any command. |
+| `v4/provisioning` | No pre-validation; malformed prefixes, unsafe UCI values, relative paths, or incomplete relay settings reached the router shell. | Validates IP prefixes, IPv4 family/canonical form, home/source containment, 64-char lowercase SPKI hex, plain-HTTPS status origin, absolute router paths, and complete relay groups before any command. |
+| `v4/provisioning` | Health check hard-coded `router_device_id` absent and `tun_name` as `aegis4`, so engine identity checks could not detect a mismatched install. | Reads both back from UCI and reports them. |
+| `deploy/openwrt` | Hotplug compared `$INTERFACE` (netifd logical name) against `home_wan` (kernel device), so WAN changes never triggered. | Compares against `home_network`. |
+| `deploy/openwrt` | `reload` had no `reload_service` handler. | Added `reload_service() { restart; }`. |
+| `deploy/openwrt` | Restart/hotplug failed because the owned `aegis_v4_home` table already existed. | `replace_guard` now defaults to `1` in the init and template; the helper always writes `1`. |
+| `tun` (Linux) | `Create(name, mtu)` stored the MTU but never applied it; the client path never set it externally, leaving the kernel default. | Applies the MTU with `SIOCSIFMTU` and fails creation if the ioctl fails. |
+| Android `HomeVpnService` | Outer `finally` nulled the session without closing an active TUN. | Calls `stopConnection()` so the TUN is closed deterministically. |
+
+## Commands and results
+
+| Step | Status | Evidence |
+|---|---|---|
+| `go build ./...` | PASS | Exit 0 from `core`. |
+| `go vet ./...` | PASS | Exit 0 from `core`. |
+| `go test -count=1 ./...` | PASS | All packages passed, including new `v4/provisioning` fake-runner tests. |
+| Cross-build `linux/amd64`, `linux/arm64`, `linux/arm`, `linux/mips64`, `linux/mips`, `windows/amd64` | PASS | Exit 0, `CGO_ENABLED=0`. |
+| `bash -n` on `aegis-v4.init`, `aegis-v4-hotplug`, `aegis-v4-fw4` | PASS | Exit 0 via WSL. |
+| Android `:app:testDebugUnitTest :app:assembleDebug` | PASS | `BUILD SUCCESSFUL`; `app-debug.apk` produced. |
+| Real router / physical Android / live CGNAT / public egress | NOT TESTED | No hardware or external network attached. |
+| Router-side MTU ioctl and OpenWrt scripts at runtime | NOT TESTED | Requires `/dev/net/tun` + `CAP_NET_ADMIN` and a real OpenWrt device. |
+| `go test -race` | NOT RUN | No C compiler / `CGO_ENABLED=0` on this host. |
+
+Verdict is unchanged: **NOT PRODUCTION READY**. The new evidence is host-runnable compilation/unit/JVM evidence only.

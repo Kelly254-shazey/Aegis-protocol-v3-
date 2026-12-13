@@ -304,10 +304,11 @@ ssh root@192.168.56.10 '
 
 Replace `<client-spki-hex>` with the Gate 3 `CLIENT_SPKI` value.
 
-> The in-tree `provisioning.OpenWrtTarget.ConfigureAndStartAgent` helper is not a substitute
-> for this sequence: it writes an `aegis-v4.main.*` section (the init reads `aegis-v4.home.*`)
-> and omits the identity/status options, so the service will not start. Use the manual UCI
-> commands above until that helper is corrected and tested.
+> The in-tree `provisioning.OpenWrtTarget.ConfigureAndStartAgent` helper now writes the
+> `aegis-v4.home.*` section and all identity/status/source/deny options required by the
+> init script, and validates them before running any command. Its command construction is
+> unit-tested with a fake runner, but it has not been exercised against a real router; the
+> manual UCI sequence above remains the bring-up path.
 
 **Pass:**
 - Package installs and procd starts the agent; `logread` shows no refuse/error.

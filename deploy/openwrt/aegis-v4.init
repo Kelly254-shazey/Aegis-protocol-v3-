@@ -57,7 +57,10 @@ start_service() {
     config_get home_wan home home_wan
     config_get home_helper home home_helper ''
     config_get ip_bin home ip_bin /sbin/ip
-    config_get_bool replace_guard home replace_guard 0
+    # The service owns the reserved aegis_v4_home table. Replacing it atomically
+    # is required for restart and WAN-hotplug idempotency; set to 0 only when the
+    # table is managed outside this service.
+    config_get_bool replace_guard home replace_guard 1
     for val in "$endpoint" "$cert" "$key" "$ca" "$pin" "$status_url" "$status_ca"; do
         if [ -z "$val" ]; then logger -t aegis-v4 'refusing start: missing required configuration'; return 1; fi
     done
@@ -121,3 +124,7 @@ stop_service() {
     logger -t aegis-v4 'service stopped; leaving the independently installed home guard in place to avoid opening a leak'
 }
 service_triggers() { procd_add_reload_trigger aegis-v4; }
+reload_service() {
+    # Hotplug and `service reload` reapply the current UCI guard policy.
+    restart
+}

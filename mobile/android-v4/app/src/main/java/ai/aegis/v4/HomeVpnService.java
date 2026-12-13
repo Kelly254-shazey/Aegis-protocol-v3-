@@ -120,7 +120,7 @@ public final class HomeVpnService extends VpnService {
                 delay=Math.min(delay*2,60);
             }
         } catch(Exception e) {update("Configuration or identity error; connection stopped");}
-        finally {Arrays.fill(password,'\0');running.set(false);session=null;stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();}
+        finally {Arrays.fill(password,'\0');stopConnection();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();}
     }
     private X509Certificate parseCert(String pem)throws Exception{return (X509Certificate)CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(pem.getBytes(StandardCharsets.US_ASCII)));}
     private Notification notification(String text){

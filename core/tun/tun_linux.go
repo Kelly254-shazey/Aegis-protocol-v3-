@@ -20,6 +20,37 @@ type ifreq struct {
 	_        [22]byte
 }
 
+// ifreqMTU overlays the same struct ifreq union with an int MTU. The kernel
+// reads ifr_mtu at offset 16; the total size stays 40 bytes to match ifreq.
+type ifreqMTU struct {
+	ifrName [16]byte
+	ifrMTU  int32
+	_       [20]byte
+}
+
+// setMTU applies the requested interface MTU with SIOCSIFMTU. The caller must
+// already own the interface (TUNSETIFF) and have CAP_NET_ADMIN.
+func setMTU(name string, mtu int) error {
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_DGRAM, 0)
+	if err != nil {
+		return fmt.Errorf("tun: socket for MTU ioctl: %w", err)
+	}
+	defer syscall.Close(fd)
+	var req ifreqMTU
+	copy(req.ifrName[:], name)
+	req.ifrMTU = int32(mtu)
+	_, _, errno := syscall.Syscall(
+		syscall.SYS_IOCTL,
+		uintptr(fd),
+		uintptr(syscall.SIOCSIFMTU),
+		uintptr(unsafe.Pointer(&req)),
+	)
+	if errno != 0 {
+		return fmt.Errorf("tun: ioctl SIOCSIFMTU failed: %w", errno)
+	}
+	return nil
+}
+
 type linuxTun struct {
 	file *os.File
 	name string
@@ -58,6 +89,10 @@ func Create(name string, mtu int) (Device, error) {
 
 	if mtu <= 0 {
 		mtu = 1280
+	}
+	if err := setMTU(actualName, mtu); err != nil {
+		file.Close()
+		return nil, err
 	}
 
 	return &linuxTun{

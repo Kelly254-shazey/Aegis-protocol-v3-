@@ -6,7 +6,7 @@
 uci -q get aegis-v4.home.enabled >/dev/null 2>&1 || exit 0
 [ "$(uci -q get aegis-v4.home.enabled)" = "1" ] || exit 0
 
-network="$(uci -q get aegis-v4.home.home_wan)"
+network="$(uci -q get aegis-v4.home.home_network)"
 [ -n "$network" ] || exit 0
 [ "$INTERFACE" = "$network" ] || exit 0
 

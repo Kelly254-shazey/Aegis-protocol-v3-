@@ -30,13 +30,46 @@ type PackageBundle struct {
 	MinSequence   uint64
 }
 
+// AgentConfig is the owner-supplied router agent configuration. Paths are
+// router-side absolute POSIX paths, never host paths. Fields that the OpenWrt
+// init script already defaults (TUNName, HomeHelper, IPBin) may be left empty;
+// everything else required by deploy/openwrt/aegis-v4.init must be supplied.
 type AgentConfig struct {
 	RouterDeviceID string
 	ControlURL     string
 	HomeAddress    string
 	HomeWAN        string
-	SourcePrefix   string
-	EnrollmentKey  string
+	// HomeNetwork is the logical netifd interface name used by the WAN hotplug
+	// hook (for example "wan"), distinct from the kernel device in HomeWAN.
+	HomeNetwork string
+	// SourcePrefix is the single session-owned IPv4 prefix. Source6Prefix is an
+	// optional routed global IPv6 prefix.
+	SourcePrefix  string
+	Source6Prefix string
+	// DenyDestinations must contain at least one protected prefix.
+	DenyDestinations []string
+
+	CertificatePath  string
+	PrivateKeyPath   string
+	DeviceCAPath     string
+	ClientSPKISHA256 string
+	StatusURL        string
+	StatusCA         string
+
+	TUNName    string
+	HomeHelper string
+	IPBin      string
+
+	ViaRelay        bool
+	RelayServerName string
+	RelayCAPath     string
+	RelayCertPath   string
+	RelayKeyPath    string
+	RelaySecretPath string
+
+	// EnrollmentKey remains available to callers that stage enrollment
+	// material; the OpenWrt target does not write it into UCI.
+	EnrollmentKey string
 }
 
 type AgentHealth struct {
@@ -68,13 +101,13 @@ type Request struct {
 }
 
 type Result struct {
-	ProvisioningID string            `json:"provisioning_id"`
+	ProvisioningID string                `json:"provisioning_id"`
 	Manifest       updateverify.Manifest `json:"manifest"`
-	BackupID       string            `json:"backup_id,omitempty"`
-	Health         AgentHealth       `json:"health"`
-	Installed      bool              `json:"installed"`
-	RolledBack     bool              `json:"rolled_back"`
-	FailureStage   string            `json:"failure_stage,omitempty"`
+	BackupID       string                `json:"backup_id,omitempty"`
+	Health         AgentHealth           `json:"health"`
+	Installed      bool                  `json:"installed"`
+	RolledBack     bool                  `json:"rolled_back"`
+	FailureStage   string                `json:"failure_stage,omitempty"`
 }
 
 // Provision executes the complete owner-authorized router installation workflow:
