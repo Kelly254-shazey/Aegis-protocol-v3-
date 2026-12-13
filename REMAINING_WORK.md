@@ -23,4 +23,6 @@ This repository is incomplete, experimental and not production-ready. No real ro
 
 ## Validation and release gates
 
+- **Ordered bring-up plan:** [docs/HARDWARE_BRINGUP.md](docs/HARDWARE_BRINGUP.md) defines Gates 0-9 with exact commands and binary pass/fail criteria. Gate 0 (source preflight) passes on this host; Gates 1-9 (race, control-plane TLS, relay, router hardware, hotspot, mobile/Windows, live network, security) are not yet passed.
+
 Build the current sources on their target platforms, run unit/integration/security tests and review; validate actual home-ISP egress for an owner device and at least three ordinary downstream clients. Test IPv4/IPv6, TCP/UDP, DNS and leak behavior, CGNAT/relay, mobility, outages, firewall reload, revocation, recovery and performance on appropriate real devices and networks. Obtain platform signing/entitlements and perform independent security review. No such comprehensive acceptance has been passed.
