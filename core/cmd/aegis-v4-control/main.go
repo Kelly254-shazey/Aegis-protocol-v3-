@@ -3,7 +3,9 @@ package main
 
 import (
 	"aegis-core/v4/adminui"
+	"aegis-core/v4/auditlog"
 	"aegis-core/v4/compat"
+	"aegis-core/v4/controlplane"
 	"aegis-core/v4/identity"
 	"aegis-core/v4/observability"
 	"crypto"
@@ -16,6 +18,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -52,7 +55,9 @@ func run() error {
 	admin := flag.String("admin-token-file", "", "private base64url random token file")
 	state := flag.String("state", "", "identity state file")
 	registryPath := flag.String("registry", "", "optional compatibility registry JSON path")
-	enableUI := flag.Bool("enable-ui", false, "serve operator web console at /ui/")
+	routersState := flag.String("routers-state", "", "persistent router inventory/plan/health state file (default: <state-dir>/routers.json)")
+	auditLog := flag.String("audit-log", "", "structured redacted audit log file (default: <state-dir>/audit.json)")
+	enableUI := flag.Bool("enable-ui", false, "serve operator web console at /ui/ and router dashboard at /dashboard/")
 	ack := flag.Bool("ack-incomplete", false, "acknowledge this is not production identity infrastructure")
 	flag.Parse()
 	if !*ack || *listen == "" || *tlsCert == "" || *tlsKey == "" || *caCert == "" || *caKey == "" || *admin == "" || *state == "" {
@@ -113,16 +118,42 @@ func run() error {
 	if e != nil {
 		return e
 	}
-	var root http.Handler = apiHandler
+	stateDir := filepath.Dir(*state)
+	rState := *routersState
+	if rState == "" {
+		rState = filepath.Join(stateDir, "routers.json")
+	}
+	aLog := *auditLog
+	if aLog == "" {
+		aLog = filepath.Join(stateDir, "audit.json")
+	}
+	audit, e := auditlog.Open(aLog, 500)
+	if e != nil {
+		return e
+	}
+	cp, e := controlplane.New(controlplane.Config{
+		StatePath:     rState,
+		AdminToken:    token,
+		Identity:      apiHandler,
+		IdentityAudit: store.ListAudit,
+		Registry:      *reg,
+		Audit:         audit,
+		AppVersion:    "v4.0.0-dev",
+	})
+	if e != nil {
+		return e
+	}
+	var root http.Handler = cp
 	if *enableUI {
 		mux := http.NewServeMux()
-		uiHandler := adminui.NewHandler()
-		mux.Handle("/ui/", uiHandler)
+		mux.Handle("/ui/", adminui.NewHandler())
 		mux.Handle("/ui", http.RedirectHandler("/ui/", http.StatusMovedPermanently))
-		mux.Handle("/", apiHandler)
+		mux.Handle("/dashboard/", withDashboard(cp))
+		mux.Handle("/dashboard", http.RedirectHandler("/dashboard/", http.StatusMovedPermanently))
+		mux.Handle("/", withDashboard(cp))
 		root = mux
 	}
 	server := &http.Server{Addr: *listen, Handler: root, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13}}
-	fmt.Fprintln(os.Stderr, "WARNING: revocation requires status-enabled endpoints; service is not production ready")
+	fmt.Fprintln(os.Stderr, "WARNING: revocation requires status-enabled endpoints; automatic installation is disabled; service is not production ready")
 	return server.ListenAndServeTLS(*tlsCert, *tlsKey)
 }

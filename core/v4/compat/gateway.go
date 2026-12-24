@@ -15,11 +15,11 @@ import (
 // GatewayCandidate identifies a host default IPv4 gateway observed from the OS
 // routing table alongside its matching local interface.
 type GatewayCandidate struct {
-	InterfaceIndex int          `json:"interface_index"`
-	InterfaceName  string       `json:"interface_name"`
-	LocalAddr      netip.Addr   `json:"local_addr"`
-	GatewayAddr    netip.Addr   `json:"gateway_addr"`
-	Metric         int          `json:"metric"`
+	InterfaceIndex int        `json:"interface_index"`
+	InterfaceName  string     `json:"interface_name"`
+	LocalAddr      netip.Addr `json:"local_addr"`
+	GatewayAddr    netip.Addr `json:"gateway_addr"`
+	Metric         int        `json:"metric"`
 }
 
 // CorrelatedRouter combines local discovery signals with host default-gateway data.

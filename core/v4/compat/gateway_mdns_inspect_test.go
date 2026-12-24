@@ -127,9 +127,9 @@ func TestInspectOpenWrtAndUSP(t *testing.T) {
 	pkg := []byte("apk\n")
 
 	runner := &fakeRunner{out: map[string][]byte{
-		"cat /etc/board.json":      board,
-		"cat /etc/openwrt_release": rel,
-		"cat /proc/meminfo":        mem,
+		"cat /etc/board.json":                      board,
+		"cat /etc/openwrt_release":                 rel,
+		"cat /proc/meminfo":                        mem,
 		"df -k /overlay / 2>/dev/null | tail -n 1": df,
 		"uname -m": uname,
 		"if command -v apk >/dev/null 2>&1; then echo apk; elif command -v opkg >/dev/null 2>&1; then echo opkg; fi": pkg,

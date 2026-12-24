@@ -47,9 +47,12 @@ jobs:
           for script in \
             deploy/openwrt/aegis-v4.init \
             deploy/openwrt/aegis-v4-fw4 \
-            deploy/openwrt/aegis-v4-hotplug; do
+            deploy/openwrt/aegis-v4-hotplug \
+            deploy/openwrt/aegis-v4-preflight; do
             sh -n "$script"
           done
+      - name: Python router discovery unit tests
+        run: python tools/router_discovery/test_scan_openwrt.py
 
   go-cross-build:
     name: Go cross-build (${{ matrix.goos }}/${{ matrix.goarch }})

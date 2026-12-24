@@ -106,10 +106,10 @@ func (t *Transport) Conn() *quic.Conn {
 // DefaultQUICConfig returns a bounded, datagram-enabled QUIC configuration.
 func DefaultQUICConfig() *quic.Config {
 	return &quic.Config{
-		EnableDatagrams:   true,
-		MaxIdleTimeout:    30 * time.Second,
-		KeepAlivePeriod:   10 * time.Second,
-		InitialPacketSize: DefaultInitialMTU,
+		EnableDatagrams:    true,
+		MaxIdleTimeout:     30 * time.Second,
+		KeepAlivePeriod:    10 * time.Second,
+		InitialPacketSize:  DefaultInitialMTU,
 		MaxIncomingStreams: 4,
 	}
 }

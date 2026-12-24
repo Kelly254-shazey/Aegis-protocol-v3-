@@ -30,14 +30,16 @@ type Enrollment struct {
 	Expires time.Time `json:"expires"`
 }
 type Device struct {
-	ID          string    `json:"id"`
-	Role        string    `json:"role"`
-	OwnerID     string    `json:"owner_id,omitempty"`
-	PublicKey   string    `json:"public_key"`
-	SPKISHA256  string    `json:"spki_sha256,omitempty"`
-	Certificate string    `json:"certificate_pem"`
-	Created     time.Time `json:"created"`
-	Revoked     bool      `json:"revoked"`
+	ID           string    `json:"id"`
+	Role         string    `json:"role"`
+	OwnerID      string    `json:"owner_id,omitempty"`
+	PublicKey    string    `json:"public_key"`
+	SPKISHA256   string    `json:"spki_sha256,omitempty"`
+	Certificate  string    `json:"certificate_pem"`
+	Created      time.Time `json:"created"`
+	Revoked      bool      `json:"revoked"`
+	Deregistered bool      `json:"deregistered,omitempty"`
+	RotatedFrom  string    `json:"rotated_from,omitempty"`
 }
 type Pairing struct {
 	ID            string    `json:"id"`
@@ -204,6 +206,19 @@ func (s *Store) IssueEnrollment(role string, ttl time.Duration) (string, error) 
 // Enroll verifies Ed25519 proof over a domain separator and one-time token,
 // consumes that token durably, and returns a CA-signed device certificate.
 func (s *Store) Enroll(token string, pub ed25519.PublicKey, signature []byte) (Device, error) {
+	return s.enrollInternal(token, pub, signature, "")
+}
+
+// Rotate issues a fresh certificate for a new key while revoking oldDeviceID.
+// It requires a new one-time enrollment token with the same role.
+func (s *Store) Rotate(oldDeviceID, token string, pub ed25519.PublicKey, signature []byte) (Device, error) {
+	if oldDeviceID == "" {
+		return Device{}, errors.New("old device id required")
+	}
+	return s.enrollInternal(token, pub, signature, oldDeviceID)
+}
+
+func (s *Store) enrollInternal(token string, pub ed25519.PublicKey, signature []byte, rotateFrom string) (Device, error) {
 	if len(token) != 43 || len(pub) != ed25519.PublicKeySize || len(signature) != ed25519.SignatureSize || !ed25519.Verify(pub, append([]byte(enrollmentDomain), []byte(token)...), signature) {
 		return Device{}, errors.New("invalid enrollment")
 	}
@@ -216,6 +231,13 @@ func (s *Store) Enroll(token string, pub ed25519.PublicKey, signature []byte) (D
 		return Device{}, errors.New("identity state requires operator recovery")
 	}
 	next := clone(s.data)
+	kept := next.Enrollments[:0]
+	for _, e := range next.Enrollments {
+		if e.Expires.After(now) {
+			kept = append(kept, e)
+		}
+	}
+	next.Enrollments = kept
 	idx := -1
 	for i, e := range next.Enrollments {
 		if e.Hash == hashstr && e.Expires.After(now) {
@@ -227,8 +249,26 @@ func (s *Store) Enroll(token string, pub ed25519.PublicKey, signature []byte) (D
 		return Device{}, errors.New("invalid or expired enrollment")
 	}
 	for _, d := range next.Devices {
-		if d.PublicKey == base64.RawStdEncoding.EncodeToString(pub) {
+		if d.PublicKey == base64.RawStdEncoding.EncodeToString(pub) && (rotateFrom == "" || d.ID != rotateFrom) {
 			return Device{}, errors.New("key already registered")
+		}
+	}
+	oldIdx := -1
+	if rotateFrom != "" {
+		for i, d := range next.Devices {
+			if d.ID == rotateFrom {
+				if d.Revoked || d.Deregistered {
+					return Device{}, errors.New("cannot rotate a revoked or deregistered device")
+				}
+				if d.Role != next.Enrollments[idx].Role {
+					return Device{}, errors.New("rotation role mismatch")
+				}
+				oldIdx = i
+				break
+			}
+		}
+		if oldIdx < 0 {
+			return Device{}, errors.New("device to rotate not found")
 		}
 	}
 	idraw, e := random(16)
@@ -280,6 +320,11 @@ func (s *Store) Enroll(token string, pub ed25519.PublicKey, signature []byte) (D
 		SPKISHA256:  hex.EncodeToString(spkiHash[:]),
 		Certificate: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
 		Created:     now,
+		RotatedFrom: rotateFrom,
+	}
+	if oldIdx >= 0 {
+		next.Devices[oldIdx].Revoked = true
+		next.Audit = appendAudit(next.Audit, AuditEvent{Timestamp: now, Event: "device_rotated", Actor: "enrollment_token", TargetID: rotateFrom, Outcome: "ok", Detail: "replaced_by=" + id})
 	}
 	next.Enrollments = append(next.Enrollments[:idx], next.Enrollments[idx+1:]...)
 	next.Devices = append(next.Devices, d)
@@ -307,6 +352,30 @@ func (s *Store) Revoke(id string) error {
 		if d.ID == id {
 			next.Devices[i].Revoked = true
 			next.Audit = appendAudit(next.Audit, AuditEvent{Timestamp: time.Now().UTC(), Event: "device_revoked", Actor: "admin", TargetID: id, Outcome: "ok"})
+			if e := persist(s.path, next); e != nil {
+				s.poisoned = true
+				return e
+			}
+			s.data = next
+			return nil
+		}
+	}
+	return errors.New("device not found")
+}
+
+// Deregister permanently marks a device revoked and de-registered.
+func (s *Store) Deregister(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.poisoned {
+		return errors.New("identity state requires operator recovery")
+	}
+	next := clone(s.data)
+	for i, d := range next.Devices {
+		if d.ID == id {
+			next.Devices[i].Revoked = true
+			next.Devices[i].Deregistered = true
+			next.Audit = appendAudit(next.Audit, AuditEvent{Timestamp: time.Now().UTC(), Event: "device_deregistered", Actor: "admin", TargetID: id, Outcome: "ok"})
 			if e := persist(s.path, next); e != nil {
 				s.poisoned = true
 				return e

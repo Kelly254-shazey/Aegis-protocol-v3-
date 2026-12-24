@@ -122,7 +122,7 @@ func buildMDNSPTRQuery(service string) []byte {
 	}
 	pkt[pos] = 0
 	pos++
-	binary.BigEndian.PutUint16(pkt[pos:pos+2], 12) // QTYPE = PTR
+	binary.BigEndian.PutUint16(pkt[pos:pos+2], 12)  // QTYPE = PTR
 	binary.BigEndian.PutUint16(pkt[pos+2:pos+4], 1) // QCLASS = IN
 	return pkt[:pos+4]
 }

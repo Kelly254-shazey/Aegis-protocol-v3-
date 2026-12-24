@@ -38,16 +38,16 @@ type DownstreamClient struct {
 }
 
 type Coordinator struct {
-	mu               sync.RWMutex
-	upstreamState    UpstreamState
-	upstreamAdapter  string
-	hotspotActive    bool
-	isolateClients   bool
-	dnsServer        netip.Addr
-	verifiedHomeIP   netip.Addr
-	lastEgressCheck  time.Time
-	clients          map[string]*DownstreamClient
-	metrics          *observability.Metrics
+	mu              sync.RWMutex
+	upstreamState   UpstreamState
+	upstreamAdapter string
+	hotspotActive   bool
+	isolateClients  bool
+	dnsServer       netip.Addr
+	verifiedHomeIP  netip.Addr
+	lastEgressCheck time.Time
+	clients         map[string]*DownstreamClient
+	metrics         *observability.Metrics
 }
 
 // NewCoordinator constructs a fail-closed Portable Gateway coordinator.

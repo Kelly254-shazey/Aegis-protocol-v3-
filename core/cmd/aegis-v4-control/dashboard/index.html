@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Aegis Home dashboard</title><link rel="stylesheet" href="/dashboard/style.css"></head><body><main>
+<header><div><small>AEGIS HOME · OWNER CONSOLE</small><h1>Router &amp; device console</h1><p>Inspect router discovery, authoritative backend compatibility, installation plans, health, recovery, and audit logs.</p></div><span class="badge">AUTHORITATIVE BACKEND · NO AUTO-INSTALL</span></header>
+<section class="warning"><strong>Safety gate active.</strong> Automatic installation is disabled for unvalidated routers. The dashboard displays authoritative backend decisions only and never installs unsupported, conflicting, blocked, or unauthorized devices.</section>
+<section class="card"><h2>Owner access</h2><p>Enter your administrator token. It remains in page memory until locked or closed.</p><div class="row"><input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Administrator token" aria-label="Administrator token"><button id="unlock">Unlock</button><button class="secondary" id="lock">Lock</button></div><p id="message" role="status">Locked</p></section>
+
+<section class="card"><div class="heading"><div><h2>Router discovery &amp; inventory</h2><p>Register a local private/link-local router IP for read-only discovery tracking.</p></div><button id="refresh-routers" class="secondary" disabled>Refresh routers</button></div>
+<div class="row"><input id="router-ip" type="text" placeholder="Private router IP (e.g. 192.168.1.1)" aria-label="Router IP"><button id="discover" disabled>Record discovery target</button></div>
+<div id="routers"><p>Unlock to inspect discovered routers.</p></div></section>
+
+<section class="card"><div class="heading"><div><h2>Compatibility registry</h2><p>Authoritative evidence-backed profiles (read-only).</p></div><button id="refresh-compat" class="secondary" disabled>Load registry</button></div><div id="compat-registry"><p>Unlock to view compatibility registry.</p></div></section>
+
+<section class="card"><div class="heading"><div><h2>Enrolled devices</h2><p>Certificate registry, trust state, and revocation.</p></div><button id="refresh" class="secondary" disabled>Refresh</button></div><div id="devices"><p>Unlock to load devices.</p></div></section>
+
+<section class="card"><h2>Add a device</h2><p>Generate a short-lived, single-use enrollment token.</p><div class="row"><select id="role" aria-label="Device role"><option value="client">Phone or laptop</option><option value="router">Home router</option></select><button id="issue" disabled>Generate token</button></div><div id="enrollment" hidden><p>Token expires in ten minutes. Do not share publicly.</p><output id="issued"></output><button class="secondary" id="clear">Hide token</button></div></section>
+
+<section class="card"><div class="heading"><div><h2>Structured audit log</h2><p>Secret-redacted discovery, compatibility, authorization, and recovery events.</p></div><button id="refresh-audit" class="secondary" disabled>Load audit log</button></div><div id="audit-log"><p>Unlock to view audit events.</p></div></section>
+
+<footer>Aegis v4 · Authoritative backend engine · Simulated tests are never treated as physical hardware validation.</footer></main><script src="/dashboard/app.js" defer></script></body></html>

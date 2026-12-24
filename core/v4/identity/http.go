@@ -201,6 +201,56 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		respond(w, 201, map[string]string{"token": token, "expires_in": "10m", "signature_input": "aegis-v4-enrollment-v1\\u0000 followed by the UTF-8 token"})
 	case r.URL.Path == "/v4/devices" && r.Method == http.MethodGet:
 		respond(w, 200, a.store.List())
+	case strings.HasPrefix(r.URL.Path, "/v4/devices/") && strings.HasSuffix(r.URL.Path, "/deregister") && r.Method == http.MethodPost:
+		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v4/devices/"), "/deregister")
+		b, e := hex.DecodeString(id)
+		if e != nil || len(b) != 16 {
+			http.Error(w, "bad device id", 400)
+			return
+		}
+		if e = a.store.Deregister(id); e != nil {
+			http.Error(w, "not found or state error", 404)
+			return
+		}
+		if a.metrics != nil {
+			a.metrics.RecordEvent("", "identity", "device_deregistered", id)
+		}
+		respond(w, 200, map[string]string{"status": "deregistered", "warning": "status-enabled data paths enforce deregistration; active sessions recheck periodically"})
+	case strings.HasPrefix(r.URL.Path, "/v4/devices/") && strings.HasSuffix(r.URL.Path, "/rotate") && r.Method == http.MethodPost:
+		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v4/devices/"), "/rotate")
+		b, e := hex.DecodeString(id)
+		if e != nil || len(b) != 16 {
+			http.Error(w, "bad device id", 400)
+			return
+		}
+		var q struct {
+			Token     string `json:"token"`
+			PublicKey string `json:"public_key"`
+			Signature string `json:"signature"`
+		}
+		if readJSON(w, r, &q) != nil {
+			http.Error(w, "bad request", 400)
+			return
+		}
+		pub, e := base64.RawURLEncoding.DecodeString(q.PublicKey)
+		if e != nil {
+			http.Error(w, "invalid public key", 400)
+			return
+		}
+		sig, e := base64.RawURLEncoding.DecodeString(q.Signature)
+		if e != nil {
+			http.Error(w, "invalid signature", 400)
+			return
+		}
+		d, e := a.store.Rotate(id, q.Token, ed25519.PublicKey(pub), sig)
+		if e != nil {
+			http.Error(w, "rotation rejected", 403)
+			return
+		}
+		if a.metrics != nil {
+			a.metrics.RecordEvent("", "identity", "device_rotated", id)
+		}
+		respond(w, 201, d)
 	case strings.HasPrefix(r.URL.Path, "/v4/devices/") && strings.HasSuffix(r.URL.Path, "/revoke") && r.Method == http.MethodPost:
 		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v4/devices/"), "/revoke")
 		b, e := hex.DecodeString(id)

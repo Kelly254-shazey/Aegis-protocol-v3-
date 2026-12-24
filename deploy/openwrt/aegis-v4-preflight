@@ -1,0 +1,62 @@
+#!/bin/sh
+# Read-only inventory for a prospective OpenWrt deployment.
+# No service, package, network, firewall or configuration changes are made.
+set -u
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+say() { printf '%s\n' "$*"; }
+value() { [ -r "$1" ] && cat "$1" 2>/dev/null || printf '%s' 'unavailable'; }
+say 'Aegis v4 OpenWrt preflight — inventory only, NOT an approval to install'
+say 'Do not include credentials, configuration backups, serial numbers, or public IP addresses in reports.'
+say ''
+say '== Device and release =='
+if [ -r /tmp/sysinfo/board_name ]; then printf 'Board ID: '; value /tmp/sysinfo/board_name; else say 'Board ID: unavailable'; fi
+if [ -r /tmp/sysinfo/model ]; then printf 'Model: '; value /tmp/sysinfo/model; else say 'Model: unavailable'; fi
+if [ -r /etc/openwrt_release ]; then
+    # Treat release file as data; never source it.
+    grep -E '^DISTRIB_(ID|RELEASE|TARGET|ARCH|DESCRIPTION)=' /etc/openwrt_release || :
+else say 'OpenWrt release: unavailable'; fi
+printf 'Kernel architecture: '; uname -m 2>/dev/null || :
+printf 'Kernel: '; uname -r 2>/dev/null || :
+cpu_model=$(awk -F: '/^(model name|system type|Processor|Hardware)[[:space:]]*:/ {gsub(/^[[:space:]]+/, "", $2); print $2; exit}' /proc/cpuinfo 2>/dev/null || :)
+if [ -n "$cpu_model" ]; then say "CPU model: $cpu_model"; else say 'CPU model: unavailable'; fi
+if ls /lib/ld-musl-*.so* >/dev/null 2>&1 || ls /usr/lib/ld-musl-*.so* >/dev/null 2>&1; then
+    say 'ABI: musl'
+elif ls /lib/ld-linux*.so* >/dev/null 2>&1 || ls /lib64/ld-linux*.so* >/dev/null 2>&1; then
+    say 'ABI: glibc'
+else
+    say 'ABI: unavailable'
+fi
+if [ -x /sbin/procd ]; then say 'Init system: procd'
+elif [ -r /proc/1/comm ]; then printf 'Init system: '; value /proc/1/comm; say ''
+else say 'Init system: unavailable'; fi
+printf 'Execution privileges: '; id 2>/dev/null || say 'unavailable'
+if [ -r /sys/firmware/devicetree/base/chosen/u-boot,version ]; then
+    printf 'Bootloader: '; tr -d '\0' </sys/firmware/devicetree/base/chosen/u-boot,version 2>/dev/null || printf 'unavailable'; say ''
+else say 'Bootloader: unavailable'; fi
+say 'Secure boot: unavailable'
+say ''
+say '== Required capability indicators =='
+for tool in nft ip ubus uci fw4; do if command -v "$tool" >/dev/null 2>&1; then say "$tool: available"; else say "$tool: MISSING"; fi; done
+if command -v apk >/dev/null 2>&1; then say 'Package manager: apk'; say 'Package formats: apk'
+elif command -v opkg >/dev/null 2>&1; then say 'Package manager: opkg'; say 'Package formats: opk'
+else say 'Package manager: unavailable'; say 'Package formats: unavailable'; fi
+if command -v fw4 >/dev/null 2>&1 && command -v nft >/dev/null 2>&1; then say 'Firewall backend: fw4+nftables'
+elif command -v nft >/dev/null 2>&1; then say 'Firewall backend: nftables'
+elif command -v iptables >/dev/null 2>&1; then say 'Firewall backend: iptables'
+else say 'Firewall backend: unavailable'; fi
+if [ -c /dev/net/tun ]; then say 'TUN device node: present (not opened or tested)'; else say 'TUN device node: missing or unavailable'; fi
+printf 'IPv4 forwarding: '; value /proc/sys/net/ipv4/ip_forward; say ''
+printf 'IPv6 forwarding: '; value /proc/sys/net/ipv6/conf/all/forwarding; say ''
+if [ -d /sys/class/net ]; then printf 'Interfaces: '; ls /sys/class/net 2>/dev/null | tr '\n' ' '; say ''; else say 'Interfaces: unavailable'; fi
+if [ -d /etc/init.d ]; then printf 'Installed services: '; ls /etc/init.d 2>/dev/null | tr '\n' ' '; say ''; else say 'Installed services: unavailable'; fi
+say ''
+say '== Resources =='
+awk '/MemTotal:|MemAvailable:/ {print}' /proc/meminfo 2>/dev/null || :
+df -Pk / /overlay 2>/dev/null || :
+say ''
+say '== Safety gates: ALL remain unresolved =='
+say 'Exact hardware revision, firmware authenticity, authorized access, recovery procedure, package signature and resource requirements must be verified independently.'
+say 'This tool does not determine package compatibility, whether WAN works, whether firewall/offload is safe, or whether recovery will succeed.'
+say 'Never flash, install, modify firewall, or start the agent based solely on this report.'
+exit 0

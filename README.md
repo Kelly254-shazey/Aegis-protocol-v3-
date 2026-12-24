@@ -1,6 +1,6 @@
 # Aegis v4
 
-Aegis v4 is an in-progress upgrade of the Aegis v3 codebase toward remote access to a user's home internet connection and, where the operating system permits, portable gateway sharing.
+Aegis v4 is a v4-only implementation for remote access to a user's home internet connection and, where the operating system permits, portable gateway sharing. Legacy v3 engine, transport, FEC, telemetry, and licensing code has been removed from this workspace.
 
 > **Experimental software — not production-ready.** No router model, end-user platform, hotspot path, or end-to-end home-ISP egress flow is currently certified. Do not install on a production router or rely on it for leak protection.
 
@@ -14,16 +14,17 @@ These are product goals, not claims that all paths are implemented. The current 
 
 ## Current implementation
 
-- Go core includes the earlier v3 crypto, FEC and transport packages, plus v4 packet framing, TLS bridge, rendezvous relay, local identity/enrollment, signed device-status checks, and experimental Linux gateway/home/hotspot utilities.
+- Go core is v4-only: packet framing, TLS bridge, rendezvous relay, local identity/enrollment with rotation and deregistration, signed device-status checks, and experimental Linux gateway/home/hotspot utilities.
+- Backend-authoritative router discovery, 12-state compatibility decisions, 15-gate owner-authorized install plans, gated installer/recovery lifecycle, signed bundles, network regression checks, and redacted structured audit logging are implemented in `core/v4/`.
 - The v4 bridge supports one authenticated session per process and configured packet source/destination policy.
 - The v4 relay is an outbound-pair rendezvous byte forwarder. The home router must still perform final WAN forwarding.
-- The v4 control executable provides a single-operator enrollment and signed-status API. It is not production IAM.
+- The v4 control executable provides a single-operator enrollment and signed-status API plus `/dashboard/` and `/ui/`. It is not production IAM. Automatic installation remains disabled until real hardware evidence exists.
 - Android v4 source exists, but device lifecycle, tethered-client forwarding and fail-closed behavior are not accepted.
 - Windows Wintun and hotspot source exists, but runtime and ICS/upstream integration are unverified.
 - iOS packet-tunnel source exists; there is no verified Personal Hotspot sharing path.
-- OpenWrt service/package scaffolding exists; it is not a signed, tested router release.
+- OpenWrt service/package scaffolding, read-only preflight, and recovery documentation exist; it is not a signed, tested router release.
 
-See [implementation status](docs/V4_IMPLEMENTATION_STATUS.md), [remaining work](REMAINING_WORK.md), and the [completion plan](docs/V4_COMPLETION_PLAN.md).
+See [implementation status](docs/V4_IMPLEMENTATION_STATUS.md), [router discovery/install audit and architecture](docs/ROUTER_DISCOVERY_INSTALL_AUDIT_AND_ARCHITECTURE.md), [provisioning threat model](docs/SECURITY_THREAT_MODEL_ROUTER_PROVISIONING.md), [remaining work](REMAINING_WORK.md), and the [completion plan](docs/V4_COMPLETION_PLAN.md).
 
 ## Repository map
 
@@ -34,8 +35,9 @@ mobile/ios-v4/            Experimental iOS packet-tunnel source
 windows/Aegis.Gateway/    Experimental Windows gateway UI/controller
 deploy/openwrt/           Experimental OpenWrt service and package scaffolding
 deploy/                   Experimental v4 relay/control container and systemd templates
-compatibility/            Exact-device compatibility registry (currently empty)
+compatibility/            Exact-device candidate registry (no APPROVED/FULLY_VALIDATED entries)
 docs/                     v4 architecture, API and operational status
+tools/router_discovery/    Read-only OpenWrt discovery scanner and unit tests
 tools/                    Benchmarks and measurement utilities; no supported desktop client yet
 ```
 

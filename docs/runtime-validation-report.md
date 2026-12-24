@@ -192,3 +192,26 @@ This run proves the host-runnable control plane, enrollment CLI, relay, update t
 | `go test -race` | NOT RUN | No C compiler / `CGO_ENABLED=0` on this host. |
 
 Verdict is unchanged: **NOT PRODUCTION READY**. The new evidence is host-runnable compilation/unit/JVM evidence only.
+
+---
+
+# Addendum — 2026-12-24 v4-only cleanup and router discovery/install verification
+
+Scope: v4-only workspace after removing legacy v3 packages (`core/engine.go`, `core/transport`, `core/fec`, `core/telemetry`, `core/crypto`, `tools/test_azure_quic.go`) and porting the hardened discovery/compatibility/install/audit/control-plane/dashboard modules.
+
+| Step | Status | Evidence |
+|---|---|---|
+| `gofmt -w .`, `go build ./...`, `go vet ./...`, `go test -count=1 ./...` (from `core`) | PASS | Exit 0; 37 v4 packages pass, including new `v4/auditlog`, `v4/discovery`, `v4/installplan`, `v4/installer`, `v4/routerlifecycle`, `v4/netregression`, `v4/packaging`, `v4/controlplane`, `cmd/aegis-v4-install`, `cmd/aegis-v4-control` dashboard, and identity rotation/deregistration lifecycle tests. |
+| `go mod tidy`, `go mod verify` | PASS | Exit 0; `github.com/klauspost/reedsolomon` removed; all modules verified. |
+| Cross-build `linux/amd64`, `linux/arm64`, `linux/arm`, `linux/mips64`, `linux/mips`, `windows/amd64` | PASS | Exit 0 with `CGO_ENABLED=0`. |
+| Fuzz smoke (all 15 targets, 3s each) | PASS | `homepolicy/FuzzAdmit`; `v4/compat` ×8; `v4/identity/FuzzEnroll`; `v4/packetstream/FuzzReadPacket`; `v4/rendezvous` ×2; `v4/updateverify` ×2. No panics. |
+| `python3 tools/router_discovery/test_scan_openwrt.py` (WSL Python 3.14.4) | PASS | 2 tests OK. Windows `python` launcher is broken (`py.exe` points to a missing installed interpreter); WSL interpreter used. |
+| `bash -n` on `aegis-v4.init`, `aegis-v4-fw4`, `aegis-v4-hotplug`, `aegis-v4-preflight` | PASS | Exit 0 via WSL. |
+| Android `:app:testDebugUnitTest :app:assembleDebug` (`gradlew.bat --offline --no-daemon`) | PASS | BUILD SUCCESSFUL; fresh APK copied to `artifacts/Aegis-v4-android-debug.apk`, SHA-256 `2613B1B301889ABF7B573E1E6F8CDA6A41622CBDCDFF1B150A75644806CADE7E`. |
+| Android `:app:lintDebug` | BLOCKED | `lint-gradle` not cached offline; online download timed out. |
+| Live loopback control lab (`aegis-v4-control.exe` on `https://127.0.0.1:18443`) | PASS (loopback) | ECDSA P-256 browser TLS CA/cert, Ed25519 PKCS#8 device CA, `-registry compatibility/registry.json -enable-ui`. Public `200`: `/v4/health`, `/v4/compatibility`, `/v4/egress`, `/metrics`, `/ui/`, `/dashboard/`, `/dashboard/app.js`. `401` without token on `/v4/routers`, `/v4/audit`, `/v4/devices`. With admin bearer token `200`: `/v4/routers` (`[]`), `/v4/audit` (merged identity + structured events), `/v4/audit/structured`, `/v4/devices`. Schannel curl required `--ssl-no-revoke` for the local lab CA. |
+| `go test -race` | BLOCKED | `CGO_ENABLED=0`, no C compiler on this host. |
+| Windows .NET/UWP build | BLOCKED | No .NET SDK / Visual Studio installed. |
+| Physical router, OpenWrt `fw4`/`nft`/`procd`, real ISP egress, physical Android/iOS, CGNAT, k6 load, 24–72h soak, independent security audit | NOT TESTED / BLOCKED | No devices or live target network available; automatic installation and `APPROVED`/`FULLY_VALIDATED` registry entries remain disabled. |
+
+**Verdict unchanged: FAIL — NOT PRODUCTION READY.** See `docs/V4_FINAL_DELIVERABLES_AND_GATES.md` for the 18-deliverable status table, compatibility matrix, and release gates.

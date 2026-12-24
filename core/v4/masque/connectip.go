@@ -159,12 +159,12 @@ type datagramStream interface {
 // PacketConn adapts an HTTP/3 CONNECT-IP request stream (client *http3.RequestStream
 // or server *http3.Stream) to bridge.PacketTransport using Context ID 0 HTTP Datagrams.
 type PacketConn struct {
-	stream       datagramStream
-	ctx          context.Context
-	cancel       context.CancelFunc
-	closeOnce    sync.Once
-	monitorOnce  sync.Once
-	writeMu      sync.Mutex
+	stream      datagramStream
+	ctx         context.Context
+	cancel      context.CancelFunc
+	closeOnce   sync.Once
+	monitorOnce sync.Once
+	writeMu     sync.Mutex
 }
 
 var _ bridge.PacketTransport = (*PacketConn)(nil)

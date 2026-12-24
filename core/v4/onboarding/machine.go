@@ -17,16 +17,16 @@ import (
 type State string
 
 const (
-	StateIdle                    State = "idle"
-	StateLocalNetworkConfirmed   State = "local-network-confirmed"
-	StateCandidateGateway        State = "candidate-gateway"
-	StateIdentityEvidence        State = "identity-evidence"
-	StateCompatibilityDecision   State = "compatibility-decision"
-	StateOwnerReview             State = "owner-review"
-	StateAuthorizedProvisioning  State = "authorized-provisioning"
-	StateAgentVerification       State = "agent-verification"
-	StateRegistered              State = "registered"
-	StateBlocked                 State = "blocked"
+	StateIdle                   State = "idle"
+	StateLocalNetworkConfirmed  State = "local-network-confirmed"
+	StateCandidateGateway       State = "candidate-gateway"
+	StateIdentityEvidence       State = "identity-evidence"
+	StateCompatibilityDecision  State = "compatibility-decision"
+	StateOwnerReview            State = "owner-review"
+	StateAuthorizedProvisioning State = "authorized-provisioning"
+	StateAgentVerification      State = "agent-verification"
+	StateRegistered             State = "registered"
+	StateBlocked                State = "blocked"
 )
 
 type TransitionEvent struct {

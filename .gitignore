@@ -32,3 +32,8 @@ Thumbs.db
 
 # Raw measurement captures (summaries are committed, raw dumps are not)
 docs/measurements/raw/
+
+# Python
+__pycache__/
+*.pyc
+
